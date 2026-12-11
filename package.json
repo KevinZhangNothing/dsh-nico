@@ -1,6 +1,6 @@
 {
   "name": "dsh-nico",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Nico — 按住右⌘说一句，本地 AI 替我操作电脑。DSH cordis plugin: SenseVoice STT + DSH headless session + hotkey daemon.",
   "license": "MIT",
   "private": false,
