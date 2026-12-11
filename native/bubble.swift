@@ -16,7 +16,8 @@
 // 人物常驻：end/fail 只淡出收起 bubblePanel，charPanel 不淡出；state=="idle" 时
 // bubblePanel 整窗不上屏（在屏则淡出 orderOut），人物在屏待机。close 仍整体退出。
 //
-// 几何：charPanel 宽 680×CHAR_SCALE、高 min(vf.height*0.40,430)×CHAR_SCALE，贴底居中；bubblePanel
+// 几何：charPanel 初始宽 680×CHAR_SCALE，模型加载后按内容边界收窄；高
+// min(vf.height*0.40,430)×CHAR_SCALE，贴底居中；bubblePanel
 // 水平中心 = charPanel 中心 + 4% 屏宽、底边 = charPanel 顶边 - 12（还原样图
 // 构图），宽高由 bubble.js 按文字内容量出后经 script message 回传自适应
 // （BUBBLE_MIN_W/BUBBLE_MIN_H 兜底短文案）。两窗按此关系跟随：拖动任意一窗，
@@ -147,6 +148,9 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
     // 人物头顶位置（model.js fit() 后回传，画布坐标 y 向下；nil=未上报）。
     var headX: Double?
     var headY: Double?
+    // 模型在人物画布中的实际横向边界；页面早于 show() 就绪时先缓存。
+    var contentX: Double?
+    var contentWidth: Double?
     var lastOrigin: NSPoint?           // 上次已摆位/已落盘的位置；didMove 相同则非用户拖动
     var fadeGen = 0                    // 每次 apply 递增；淡出完成回调据此判断期间是否来过新 state
     var fadeWork: DispatchWorkItem?
@@ -294,6 +298,25 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
 
     // MARK: 几何
 
+    // 页面加载前用原固定宽度兜底；显示后所有伴随几何都读收窄后的实际窗宽。
+    private var charWidth: CGFloat {
+        if charPanel.frame.width > 0 { return charPanel.frame.width }
+        if let contentWidth, contentWidth.isFinite, contentWidth > 0 { return CGFloat(contentWidth) }
+        return CHAR_W
+    }
+
+    // 保持图像中心不动：origin 平移到内容左缘，再把窗口宽度收到内容宽度。
+    // 只在 fit() 回传时执行，不逐帧跟随动作，避免窗口抖动。
+    private func fitCharacterToContent() {
+        guard visible, let contentX, let contentWidth,
+              contentX.isFinite, contentWidth.isFinite, contentWidth > 0 else { return }
+        let f = charPanel.frame
+        let w = CGFloat(contentWidth)
+        guard abs(w - f.width) > 0.5 else { return }
+        charPanel.setFrame(NSRect(x: f.minX + CGFloat(contentX), y: f.minY,
+                                  width: w, height: f.height), display: false)
+    }
+
     // M1: 取 charPanel 所在屏（frame 与哪块屏相交）而非 NSScreen.main 焦点屏——
     // 拖到副屏后几何（贴底、4% 偏移）按副屏算。无相交（未上屏/窗口在屏外）时
     // 回退焦点屏，再退兜底值。
@@ -309,7 +332,7 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
 
     // bubblePos = f(charPos)：底边 = 人物顶边 - gap，中心 = 人物中心 + 4% 屏宽。
     private func bubbleFrame(for charOrigin: NSPoint, vf: NSRect) -> NSRect {
-        let cx = charOrigin.x + CHAR_W / 2 + vf.width * BUBBLE_DX
+        let cx = charOrigin.x + charWidth / 2 + vf.width * BUBBLE_DX
         let size = bubblePanel.frame.size
         return NSRect(x: cx - size.width / 2, y: charOrigin.y + charH(vf) - bubbleGap, width: size.width, height: size.height)
     }
@@ -336,15 +359,16 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
     // I2: 把记忆位置夹回包含它的那块屏的 visibleFrame，保证 char 窗与按最小
     // 尺寸派生的 bubble 窗都可见；没有任何屏能容纳（完全落屏外）时返回 nil。
     private func clampToScreen(_ p: NSPoint) -> NSPoint? {
+        let cw = charWidth
         for s in NSScreen.screens {
             let vf = s.visibleFrame
             let ch = min(vf.height * 0.40 * CHAR_SCALE, CHAR_H_MAX)
-            let charF = NSRect(x: p.x, y: p.y, width: CHAR_W, height: ch)
-            let cx = p.x + CHAR_W / 2 + vf.width * BUBBLE_DX
+            let charF = NSRect(x: p.x, y: p.y, width: cw, height: ch)
+            let cx = p.x + cw / 2 + vf.width * BUBBLE_DX
             let bubF = NSRect(x: cx - BUBBLE_MIN_W / 2, y: p.y + ch - bubbleGap,
                               width: BUBBLE_MIN_W, height: BUBBLE_MIN_H)
             guard vf.intersects(charF), vf.intersects(bubF) else { continue }
-            return NSPoint(x: min(max(p.x, vf.minX), max(vf.minX, vf.maxX - CHAR_W)),
+            return NSPoint(x: min(max(p.x, vf.minX), max(vf.minX, vf.maxX - cw)),
                            y: min(max(p.y, vf.minY), max(vf.minY, vf.maxY - ch)))
         }
         return nil
@@ -362,7 +386,7 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
     // 拖人物窗 → 气泡窗摆回关系位，并落盘人物 origin（lastOrigin 挡掉摆位回声）。
     func charDidMove() {
         let o = charPanel.frame.origin
-        let want = NSPoint(x: o.x + CHAR_W / 2 + bubbleAnchor.x - bubblePanel.frame.width / 2,
+        let want = NSPoint(x: o.x + charWidth / 2 + bubbleAnchor.x - bubblePanel.frame.width / 2,
                            y: o.y + bubbleAnchor.y)
         if !approx(bubblePanel.frame.origin, want) { bubblePanel.setFrameOrigin(want) }
         savePos()
@@ -371,7 +395,7 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
     // 拖气泡窗 → 人物窗摆回关系位（bubblePos = f(charPos) 的逆），仍落盘人物 origin。
     func bubbleDidMove() {
         let f = bubblePanel.frame
-        let want = NSPoint(x: f.midX - CHAR_W / 2 - bubbleAnchor.x, y: f.minY - bubbleAnchor.y)
+        let want = NSPoint(x: f.midX - charWidth / 2 - bubbleAnchor.x, y: f.minY - bubbleAnchor.y)
         if approx(charPanel.frame.origin, want) { return }   // 关系已成立：程序摆位的回声
         charPanel.setFrameOrigin(want)
         savePos()
@@ -389,6 +413,11 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
            let x = d["x"] as? Double, let y = d["y"] as? Double {
             headX = x
             headY = y
+            if let cx = d["contentX"] as? Double, let cw = d["contentWidth"] as? Double {
+                contentX = cx
+                contentWidth = cw
+                fitCharacterToContent()
+            }
             layoutButton()
             return
         }
@@ -416,15 +445,16 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
     func show() {
         if visible { return }
         let vf = visibleFrame()
-        var origin = NSPoint(x: vf.midX - CHAR_W / 2, y: vf.minY)
+        let cw = charWidth
+        var origin = NSPoint(x: vf.midX - cw / 2, y: vf.minY)
         // I2: 记忆位置须落在某块屏上（char 窗与派生 bubble 窗均与该屏 visibleFrame
         // 相交），否则夹回该屏；完全落屏外（如显示器布局已变）回退默认位。
         if let p = restorePos(), let c = clampToScreen(p) { origin = c }
         lastOrigin = origin
-        charPanel.setFrame(NSRect(origin: origin, size: NSMakeSize(CHAR_W, charH(vf))), display: false)
+        charPanel.setFrame(NSRect(origin: origin, size: NSMakeSize(cw, charH(vf))), display: false)
         layoutButton()
         let bf = bubbleFrame(for: origin, vf: vf)
-        bubbleAnchor = NSPoint(x: bf.midX - (origin.x + CHAR_W / 2), y: bf.minY - origin.y)
+        bubbleAnchor = NSPoint(x: bf.midX - (origin.x + cw / 2), y: bf.minY - origin.y)
         // bubblePanel 只摆位不 orderFront：上屏/淡入由 apply 的非 idle 分支负责——
         // 首个 state 是 idle 时不得把空毛玻璃块摆上屏（P1）。
         bubblePanel.setFrame(bf, display: false)

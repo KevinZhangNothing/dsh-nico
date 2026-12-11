@@ -125,7 +125,9 @@ function fit() {
   // 人物窄而窗口宽时，钉窗角会让按钮离头很远。
   try {
     const b = model.getBounds()
-    window.webkit?.messageHandlers?.nicoHead?.postMessage({ x: b.x + b.width / 2, y: b.y })
+    window.webkit?.messageHandlers?.nicoHead?.postMessage({
+      x: b.x + b.width / 2, y: b.y, contentX: b.x, contentWidth: b.width
+    })
   } catch {}
 }
 window.__nico.init().catch((e) => {
