@@ -8,7 +8,91 @@
   <img src="assets/readme/hero-en.png" alt="dsh-nico: hold right Command, say a sentence, and a local AI runs your computer">
 </p>
 
-## Architecture
+## Contents
+
+- [Quick start](#quick-start)
+- [What it can do](#what-it-can-do)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [CosyVoice TTS service](#cosyvoice-tts-service)
+- [Configuration reference](#configuration-reference)
+- [Diagnostics](#diagnostics)
+- [CLI](#cli)
+- [Development](#development)
+- [Known limitations](#known-limitations)
+
+## Quick start
+
+**Requires**: macOS and the DSH desktop app (it supplies the SenseVoice model and the sherpa-onnx runtime).
+
+1. Install the plugin:
+
+   ```sh
+   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.0.3/dsh-nico-1.0.3.tgz
+   # or from source
+   dsh plugin --profile desktop add git+https://github.com/KevinZhangNothing/dsh-nico.git
+   ```
+
+   For the CLI daemon (`nico daemon`), use `--profile headless` instead of `--profile desktop`.
+
+2. One-time runtime prep:
+
+   ```sh
+   nico setup                        # extract sherpa-onnx from the DSH app.asar → ~/.dsh/nico/rt
+   node scripts/setup-overlay.mjs     # optional: Live2D assets + overlay runtime
+   ```
+
+3. Open DSH **Settings → Nico 语音** and pick a speech-recognition model / TTS voice as needed; the defaults are local SenseVoice + macOS `say`.
+4. Hold right ⌘, say a sentence, and release to send.
+
+- The SenseVoice model (228M) is preinstalled by the DSH desktop app at `~/.dsh/speech-to-text/`.
+- The native hotkey module (`hotkey_tap.node`) builds during install; failures fall back to the JXA backend.
+- The first `nico say` / `nico daemon` creates the fixed session automatically.
+- For neural speech: deploy CosyVoice from the same settings page and pick it as the TTS engine — see [CosyVoice TTS service](#cosyvoice-tts-service).
+
+## What it can do
+
+| You say / do | What happens |
+|---|---|
+| Hold right ⌘, say a sentence, release | local STT → fixed DSH session → execute → speak |
+| "这个报错是什么" / "看看我的屏幕" | one screenshot is captured after release; the session looks at it with `read_image` first |
+| "新会话 / 新开一个对话 / 清空会话", or the overlay's New Session button | rotate the fixed session (old sessions stay in the DSH session list) |
+| "算了 / 取消 / 不要了" | never reaches the session; she just answers "好的" |
+| "记住…" | append a dated line to `~/.dsh/nico/memory.md`; the session reads it first from then on |
+| "清空记忆 / 忘掉之前的话" | delete `memory.md` (independent from "清空会话") |
+| Hands-free | enable it in Settings (or `NICO_HANDS_FREE=1`) | reopen the mic after each reply; ~0.5 s pause submits automatically |
+| Watch progress | the bubble's working state | lists actual actions (read a file, run tests, …) |
+
+## Features
+
+### Voice input
+
+- **Local STT**: SenseVoice (ONNX int8, sherpa-onnx), 16k mono, fully offline; optional cloud ASR (endpoint/key read automatically from the host DSH model config). Before recognition, leading/trailing silence is trimmed with a noise-floor-relative energy gate: an accidental press never reaches STT or the session, and trailing silence no longer makes SenseVoice hallucinate characters.
+- **Early transcription**: 250 ms after you stop speaking, what has been recorded so far is sent to STT; if nothing more is said before release (or the hands-free hangover ends), that result is used, otherwise it is discarded and the whole recording is transcribed again (borrowed from freefall's early.py). On for local STT by default; `NICO_EARLY_STT=on|off` forces it (on may call a cloud STT twice per request).
+- **Hands-free mode**: after each reply the mic reopens automatically; an adaptive energy VAD (learned noise floor + steady-noise escape) submits after about 0.5 s of silence — no key needed; holding right ⌘ still submits early at any time.
+- **Recording cap notice**: at the limit (30 s by default) recording stops and the bubble/voice says "录音时间到", so a truncated long sentence is never dropped silently.
+- **Spoken cancellation**: a whole-utterance "算了 / 取消 / 不要了" never enters the session — she just answers "好的", keeping the fixed context clean.
+
+### Sessions and memory
+
+- **Fixed session + active rotation**: voice commands land in a fixed headless session (multi-turn, `--approval-policy never`). Say "新会话 / new session / clear session" to rotate; the **New Session button** next to the character's head is equivalent (reliable when STT mishears homophones). Old sessions stay in the DSH session list.
+- **Session greeting**: the voice-output contract sent when the session is first created (≤2 spoken sentences, never read back task output), extensible from the GUI "Nico 语音" page; changes rebuild the session automatically.
+- **Long-term memory**: the session contract requires reading `~/.dsh/nico/memory.md` before answering; say "记住…" (remember...) or mention plans, deadlines, preferences, or what to call you, and the session appends a dated one-line record. Expired memories get pruned. It is a plain local file — open it, change it, delete it.
+- **Screen awareness ("say this")**: when a command refers to what is on screen ("what is this error", "look at my screen", "close this window for me"), releasing the key captures one screenshot; the session reads it with `read_image` before answering — no describing which window you are in. The capture goes to a per-use temp dir and is deleted when the turn ends; it is never kept or uploaded. Without the host's Screen Recording permission it degrades to a text-only command.
+- **Tier-1 skills**: file/shell tasks (organize desktop, find files, convert formats) with zero setup.
+
+### Playback and presence
+
+- **Neural TTS**: resident CosyVoice2-0.5B service (model loaded once), **server-side streaming playback** — sentence-buffered synthesis, chunks pushed straight into a persistent `sounddevice.OutputStream` (CoreAudio); first audio in ~3-5s; graceful fallback chain (whole-wav + afplay → macOS `say`). A new task immediately interrupts in-flight playback (generation bump + queue clear = instant silence).
+- **Emotion voices**: AISHELL-3 reference voices + CosyVoice2 instruct2 emotion directives (e.g. "say it happily"), picked in the GUI.
+- **Live2D overlay**: dual NSPanels (character + frosted bubble) driven through seven states (listening/thinking/working/start/speaking/end/fail); persistent draggable character with position memory; the native New Session button pins next to the head.
+- **Live action list**: the bubble's working state lists what is actually being done — read voice.mjs, switch to streaming, run tests (✓/●/○) — with a "Doing: …" hint: no ordinals, ratios or progress bar. The list comes from the session's `todo_write`; without one it falls back to the latest tool actions. Events come from the headless `--json` stream; they are never spoken and never interrupt playback, and collapse when the task ends.
+
+  <img src="assets/readme/overlay.png" width="240" alt="Real screenshot: the character window stays on the desktop, New Session button above her head">
+
+## How it works
+
+### A command's journey
 
 ```
 Hold right-⌘ ──► record ──► STT (local SenseVoice / cloud ASR)
@@ -23,7 +107,7 @@ Hold right-⌘ ──► record ──► STT (local SenseVoice / cloud ASR)
                                  └─ interruption: /interrupt (generation + queue clear)
                                  │
                                  ▼
-                 Live2D overlay (character + frosted bubble + "New Session" button)
+                 Live2D overlay (character + frosted bubble + New Session button)
 ```
 
 Two host modes share one voice loop (`lib/voice.mjs`):
@@ -31,45 +115,23 @@ Two host modes share one voice loop (`lib/voice.mjs`):
 1. **cordis plugin (default)**: installed into the DSH desktop/lark host process; the hotkey lives with the host.
 2. **CLI daemon**: `nico daemon` standalone (`NicoDaemon.app` carries the TCC grant).
 
-## Features
+### Voice front end
 
-- **Local STT**: SenseVoice (ONNX int8, sherpa-onnx), 16k mono, fully offline; optional cloud ASR (endpoint/key read automatically from the host DSH model config).
-- **Fixed session + active rotation**: voice commands land in a fixed headless session (multi-turn, `--approval-policy never`). Say "新会话 / new session / clear session" to rotate; the **"New Session" button** next to the character's head is equivalent (reliable when STT mishears homophones). Old sessions stay in the DSH session list.
-- **Session greeting**: the voice-output contract sent when the session is first created (≤2 spoken sentences, never read back task output), extensible from the GUI; changes rebuild the session automatically.
-- **Neural TTS**: resident CosyVoice2-0.5B service (model loaded once), **server-side streaming playback** — sentence-buffered synthesis, chunks pushed straight into a persistent `sounddevice.OutputStream` (CoreAudio); first audio in ~3-5s; graceful fallback chain (whole-wav + afplay → macOS `say`). A new task immediately interrupts in-flight playback (generation bump + queue clear = instant silence).
-- **Emotion voices**: AISHELL-3 reference voices + CosyVoice2 instruct2 emotion directives (e.g. "say it happily"), picked in the GUI.
-- **Live2D overlay**: dual NSPanels (character + frosted bubble) driven through seven states (listening/thinking/working/start/speaking/end/fail); persistent draggable character with position memory; the native "New Session" button pins next to the head.
+- **Endpointing**: 20 ms frame RMS; the noise floor is an EMA updated on non-speech frames only, and the speech threshold is `max(-45 dBFS, noise floor + 12 dB)`; 90 ms of speech opens the utterance and 500 ms of silence closes it. After speech, a steady sound at least 10 dB below the peak whose level moves no more than 6 dB over 750 ms (a fan, room hum) closes the utterance early and raises the noise floor to that level; the learned floor is carried across recordings.
+- **Early transcription**: 30 ms windows watch for a 250 ms pause; after the snapshot, any sound above the floor discards it and the whole recording is transcribed again; a discarded task never blocks that full transcription.
+- **Trim gate**: without `NICO_VAD_THRESHOLD` the same adaptive noise-floor threshold is used; when set, the old fixed RMS threshold returns (it only affects pre-STT trimming, not hands-free endpointing).
+- **Turn timing**: one JSON line per turn in `~/.dsh/nico/timing.jsonl` (`up / rec-done / stt-done / dsh-start / dsh-first / dsh-done / tts-start / tts-playing / tts-done` + `ok / viaEarly / earlyStats`).
 
-  <img src="assets/readme/overlay.png" width="240" alt="Real screenshot: the character window stays on the desktop, New Session button above her head">
+### Session management
 
-- **Live action list**: the bubble's working state lists what is actually being done — read voice.mjs, switch to streaming, run tests (✓/●/○) — with a "Doing: …" hint: no ordinals, ratios or progress bar. The list comes from the session's `todo_write`; without one it falls back to the latest tool actions. Events come from the headless `--json` stream; they are never spoken and never interrupt playback, and collapse when the task ends.
-- **Screen awareness ("say this")**: when a command refers to what is on screen ("what is this error", "look at my screen", "close this window for me"), releasing the key captures one screenshot; the session reads it with `read_image` before answering — no describing which window you are in. The capture goes to a per-use temp dir and is deleted when the turn ends; it is never kept or uploaded. Without the host's Screen Recording permission it degrades to a text-only command.
-- **Spoken cancellation**: a whole-utterance "算了 / 取消 / never mind" never reaches the session — she just answers "好的" (okay), so the fixed context stays clean.
-- **Long-term memory**: the session contract requires reading `~/.dsh/nico/memory.md` before answering; say "记住…" (remember...) or mention plans, deadlines, preferences, or what to call you, and the session appends a dated one-line record. Expired memories get pruned. It is a plain local file — open it, change it, delete it. Say "清空记忆 / 忘掉之前的话" to wipe it; "清空会话" still rotates the session — the two never interfere.
-- **Tier-1 skills**: file/shell tasks (organize desktop, find files, convert formats) with zero setup.
-
-## Install
-
-```sh
-dsh plugin --profile headless add dsh-nico
-# or
-dsh plugin --profile headless add git+https://github.com/KevinZhangNothing/dsh-nico.git
-```
-
-One-time runtime prep:
-
-```sh
-nico setup                # extract sherpa-onnx from the DSH app.asar → ~/.dsh/nico/rt
-node scripts/setup-overlay.mjs   # Live2D assets + overlay runtime (optional)
-```
-
-- The SenseVoice model (228M) is preinstalled by the DSH desktop app at `~/.dsh/speech-to-text/`.
-- The native hotkey module (`hotkey_tap.node`) builds during install; failures fall back to the JXA backend.
-- The first `nico say` / `nico daemon` creates the fixed session automatically.
+- The fixed session id lives in `~/.dsh/nico/session_id`; the bound cwd in `session_cwd` (dsh refuses cross-directory adoption, so the plugin passes the recorded cwd to every `dsh` spawn).
+- Rotation triggers: a spoken new-session phrase / the New Session button / a greeting change / the session being adopted by another consumer (auto-retry).
+- Rotation drops the id; the next command lazily rebuilds the session (greeting included). The button rebuilds **immediately** and confirms by voice.
+- Greeting: built-in contract (conclusion first, ≤2 sentences, never read back task output) + custom text appended from the GUI; cached in `greeting.txt`; changes rebuild the session.
 
 ## CosyVoice TTS service
 
-Operate from the GUI "Nico 语音" tab: probe / deploy / start / stop; progress in `~/.dsh/nico/cosyvoice/deploy.log`.
+Operate from the GUI "Nico 语音" page: probe / deploy / start / stop; progress in `~/.dsh/nico/cosyvoice/deploy.log`.
 
 **Deployment shapes** (auto-selected, see `scripts/setup-cosyvoice.mjs`):
 
@@ -83,38 +145,10 @@ Operate from the GUI "Nico 语音" tab: probe / deploy / start / stop; progress 
 **Streaming playback protocol** (`cosyvoice_server.py`):
 
 - `POST /v1/audio/speak` — NDJSON events: `{"event":"accepted"}` → `{"event":"playing"}` (first chunk queued) → `{"event":"done","played":bool}`; sentence-buffered synthesis, chunks pushed into the persistent `sounddevice.OutputStream`;
-- `POST /v1/audio/interrupt` — bumps the generation and clears the playback queue (instant silence); the stale inference stops at the next chunk boundary (logical interruption — MPS/CPU ops cannot be killed mid-flight);
+- `POST /v1/audio/interrupt` — bumps the generation and clears the playback queue (instant silence); stale inference stops at the next chunk boundary (logical interruption — MPS/CPU ops cannot be killed mid-flight);
 - `POST /v1/audio/speech` — OpenAI-compatible whole-utterance synthesis (wav / pcm stream) for fallback and debugging.
 
 Diagnostics: `~/.dsh/nico/cosyvoice/server.log` (per-chunk RTF, warmup, tracebacks).
-
-## Session management
-
-- The fixed session id lives in `~/.dsh/nico/session_id`; the bound cwd in `session_cwd` (dsh refuses cross-directory adoption, so the plugin passes the recorded cwd to every `dsh` spawn).
-- Rotation triggers: a spoken new-session phrase / the "New Session" button / a greeting change / the session being adopted by another consumer (auto-retry).
-- Rotation drops the id; the next command lazily rebuilds the session (greeting included). The button rebuilds **immediately** and confirms by voice.
-- Greeting: built-in contract (conclusion first, ≤2 sentences, never read back task output) + custom text appended from the GUI; cached in `greeting.txt`; changes rebuild the session.
-
-## Diagnostics
-
-| File | Contents |
-|---|---|
-| `~/.dsh/nico/apply.log` | plugin lifecycle, raw transcripts, TTS forensics (pcm/sentences/wav/say paths, outcomes, timings) |
-| `~/.dsh/nico/cosyvoice/server.log` | TTS service: per-chunk RTF, warmup, tracebacks |
-| `~/.dsh/nico/cosyvoice/deploy.log` | deploy orchestration progress |
-| `~/.dsh/nico/tap_events.log` | raw hotkey events (`NICO_TAP_DEBUG=1`, for mapping Bluetooth headset buttons) |
-
-## CLI
-
-```sh
-nico record /tmp/mic.wav 20   # record 20s from mic
-nico say /tmp/foo.wav         # one shot: STT → DSH → TTS playback
-nico chat 你好                # send text directly (debug)
-nico daemon                   # resident: hold right-⌘ to talk (needs Input Monitoring)
-nico sid                      # show/create the fixed session
-nico new                      # drop the fixed session (next command starts a new one)
-nico setup                    # extract the sherpa-onnx runtime
-```
 
 ## Configuration reference
 
@@ -131,9 +165,40 @@ nico setup                    # extract the sherpa-onnx runtime
 | `NICO_POS_FILE` | `~/.dsh/nico/bubble_pos.json` | character window position memory |
 | `NICO_SPRITE_DIR` | rt/sprite | whale-girl sprite sheets |
 | `NICO_LIVE2D_SRC` | sibling live2d repo | overlay asset source |
+| `NICO_VAD_THRESHOLD` | unset (adaptive) | fixed RMS threshold (20 ms frame, 0..1); unset = noise floor + 12 dB (absolute floor -45 dBFS). Only affects the pre-STT trim gate, not hands-free endpointing |
+| `NICO_EARLY_STT` | `auto` | early transcription: auto = local STT only, on = also cloud (may call it twice), off = never |
+| `NICO_AUDIO_DEVICE` | automatic | avfoundation input device, e.g. `:1`; by default prefers the built-in microphone so a virtual input cannot take `:0` and record silence |
+| `NICO_HANDS_FREE` | off | `1` turns on hands-free mode (CLI daemon; the GUI uses the settings switch) |
 | `NICO_TAP_DEBUG` | off | `1` logs raw hotkey events |
 
-## Cordis plugin contract
+## Diagnostics
+
+| File | Contents |
+|---|---|
+| `~/.dsh/nico/apply.log` | plugin lifecycle, raw transcripts, cloud ASR fallback reasons, TTS forensics (pcm/sentences/wav/say paths, outcomes, timings) |
+| `~/.dsh/nico/timing.jsonl` | per-turn voice timings (ms since recording began): up / rec-done / stt-done / dsh-start / dsh-first / dsh-done / tts-start / tts-playing / tts-done, plus ok, viaEarly, earlyStats |
+| `~/.dsh/nico/cosyvoice/server.log` | TTS service: per-chunk RTF, warmup, tracebacks |
+| `~/.dsh/nico/cosyvoice/deploy.log` | deploy orchestration progress |
+| `~/.dsh/nico/tap_events.log` | raw hotkey events (`NICO_TAP_DEBUG=1`, for mapping Bluetooth headset buttons) |
+| `~/.dsh/nico/corrections.json` | hotword corrections (`{"misheard": "correct"}`); edits apply immediately, no restart |
+| `~/.dsh/nico/memory.md` | long-term memory (dated one-line records) read first every turn; edit it directly, say "清空记忆" to delete it |
+
+## CLI
+
+```sh
+nico record /tmp/mic.wav 20   # record 20s from mic
+nico say /tmp/foo.wav         # one shot: STT → DSH → TTS playback
+nico chat 你好                # send text directly (debug)
+nico daemon                   # resident: hold right-⌘ to talk (needs Input Monitoring)
+nico sid                      # show/create the fixed session
+nico new                      # drop the fixed session (next command starts a new one)
+nico words                    # show the hotword corrections table (also editable in Settings)
+nico setup                    # extract the sherpa-onnx runtime
+```
+
+## Development
+
+### Cordis plugin contract
 
 - Export **`name`** and **`apply(ctx)`** (not `activate`); `apply` returns a cleanup function;
 - Use `ctx.get(...)` and `ctx.on(...)` for services/events — never `inject`;
@@ -141,10 +206,10 @@ nico setup                    # extract the sherpa-onnx runtime
 - The settings GUI may only write volatile leaves (runtime write-back goes through the loader event; the configEditor compose check is fatal);
 - Re-apply de-dup: the module-level `live` slot is authoritative; redundant applies are skipped.
 
-## Tests
+### Tests
 
 ```sh
-node --test        # 93 tests: protocol / step progress / media / client registration / session rotation / TTS interrupt / wiring smoke
+node --test        # 129 tests: protocol / step progress / media / client registration / session rotation / TTS interrupt / adaptive VAD / early transcription / timing / wiring smoke
 ```
 
 Host behaviors (overlay geometry, single-instance lock, real-key hold-to-talk) need manual verification (driver scripts `test/post-*.swift`).
@@ -155,5 +220,10 @@ Host behaviors (overlay geometry, single-instance lock, real-key hold-to-talk) n
 - Screen awareness needs the host's Screen Recording permission (DSH desktop app / NicoDaemon.app); without it the capture fails and the command runs text-only.
 - The hotkey tap only sees standard HID events; vendor-proprietary headset buttons need `hidutil monitor`.
 - Mouth movement is rhythm-faked; RMS-driven lip sync is future work.
+- Hands-free endpointing uses freefall's defaults (0.5 s hangover, 750 ms steady-noise escape, -45 dBFS absolute speech floor), measured on its benchmark recordings. If a real mic still cuts or never ends, tune the `EnergyVad` options in `lib/vad.mjs` (`NICO_VAD_THRESHOLD` only affects the pre-STT trim gate, not hands-free endpointing).
 - Overlay CDN downloads have no resume (the deploy is atomic — safe to interrupt and rerun).
 - RTF is currently ~1.6 (MPS) / ~3 (CPU): long replies synthesize slower than they play — true realtime needs RTF<1 (a more mature torch MPS, or a faster engine).
+
+## License
+
+MIT
