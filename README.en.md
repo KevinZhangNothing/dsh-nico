@@ -128,7 +128,7 @@ Two host modes share one voice loop (`lib/voice.mjs`):
 ### Session management
 
 - The fixed session id lives in `~/.dsh/nico/session_id`; the bound cwd in `session_cwd` (dsh refuses cross-directory adoption, so the plugin passes the recorded cwd to every `dsh` spawn).
-- Rotation triggers: a spoken new-session phrase / the New Session button / a greeting change / the session being adopted by another consumer (auto-retry).
+- Rotation triggers: a spoken new-session phrase / the New Session button / a greeting change / the session being adopted by another consumer (auto-retry). Clicking New Session first cancels the in-flight voice turn (late progress/reply/TTS is dropped) before rotating.
 - Rotation drops the id; the next command lazily rebuilds the session (greeting included). The button rebuilds **immediately** and confirms by voice.
 - Greeting: built-in contract (conclusion first, ≤2 sentences, never read back task output) + custom text appended from the GUI; cached in `greeting.txt`; changes rebuild the session.
 
@@ -214,7 +214,7 @@ nico setup                    # extract the sherpa-onnx runtime
 ### Tests
 
 ```sh
-node --test        # 141 tests: protocol / step progress / media / client registration / session rotation / TTS interrupt / adaptive VAD / early transcription / timing / wiring smoke
+node --test        # 143 tests: protocol / step progress / media / client registration / session rotation / TTS interrupt / adaptive VAD / early transcription / timing / wiring smoke
 ```
 
 Host behaviors (overlay geometry, single-instance lock, real-key hold-to-talk) need manual verification (driver scripts `test/post-*.swift`).

@@ -44,3 +44,12 @@ test('bubble binary recompiles when the swift source is newer', () => {
   const idx = read('lib/index.js')
   assert.match(idx, /mtimeMs >= statSync\(BUBBLE_SRC\)\.mtimeMs/, 'stale-binary rebuild guard')
 })
+
+test('new-session click cancels the in-flight voice turn before rotating', () => {
+  const idx = read('lib/index.js')
+  const start = idx.indexOf("event !== 'new-session'")
+  const cancel = idx.indexOf('cancelTurn', start)
+  const rotate = idx.indexOf('resetSession()', start)
+  assert.ok(start >= 0 && cancel > start, 'handler calls voice.cancelTurn')
+  assert.ok(rotate > cancel, 'cancel happens before resetSession/ensureSession')
+})

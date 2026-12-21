@@ -91,3 +91,27 @@ test('semantic execution of a finished transcript waits for the right-Command re
   await turn
   assert.deepEqual(calls, [{ text: '帮我清理一下', held: false }])
 })
+
+test('cancelTurn drops a turn that is still in speech recognition', async () => {
+  const events = []
+  const voice = new NicoVoice({ say: async () => {} })
+  let resolveTake
+  voice._runCommand = async () => { events.push('run'); return { ok: true, reply: 'x' } }
+  voice._early = {
+    take: () => new Promise((resolve) => { resolveTake = resolve }),
+    cancel() {},
+    stats: { started: 1, used: 1, discarded: 0, waitMs: 0 },
+  }
+  voice._rec = {
+    stop() {},
+    done: Promise.resolve({ ok: true, wav: '/tmp/does-not-exist-nico.wav', samples: 3 }),
+    samples: () => new Float32Array(0),
+  }
+  for (const event of ['transcript', 'reply', 'tts-done', 'progress']) voice.on(event, () => events.push(event))
+  const turn = voice._onUp()
+  await new Promise((resolve) => setImmediate(resolve))
+  voice.cancelTurn()
+  resolveTake('太晚了')
+  await turn
+  assert.deepEqual(events, [], 'a cancelled recognition turn must not reach transcript, runCommand or TTS')
+})
