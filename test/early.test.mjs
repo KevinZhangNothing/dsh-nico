@@ -131,12 +131,49 @@ test('an error or empty transcript falls back (take returns null)', async () => 
   assert.equal(await b.e.take(), null)
 })
 
-test('earlyEnabled: auto is local-only; on/off override', () => {
+test('earlyEnabled: auto now allows cloud too; off still disables', () => {
   assert.equal(earlyEnabled(null, {}), true)
   assert.equal(earlyEnabled({ engine: 'local', model: null }, {}), true)
-  assert.equal(earlyEnabled({ engine: 'cloud', model: 'qwen3-asr' }, {}), false)
+  assert.equal(earlyEnabled({ engine: 'cloud', model: 'qwen3-asr' }, {}), true)
   assert.equal(earlyEnabled({ engine: 'cloud', model: 'qwen3-asr' }, { NICO_EARLY_STT: 'on' }), true)
+  assert.equal(earlyEnabled({ engine: 'local', model: null }, { NICO_EARLY_STT: 'off' }), false)
   assert.equal(earlyEnabled(null, { NICO_EARLY_STT: 'off' }), false)
   assert.equal(earlyMode('OFF'), 'off')
   assert.equal(earlyMode('nonsense'), 'auto')
+})
+
+test('a valid finished snapshot is previewed before take()', async () => {
+  const previews = []
+  let all = new Float32Array(0)
+  const e = new EarlyTranscriber({
+    rate: SR,
+    stt: async () => 'early text',
+    getAudio: () => all,
+    onPreview: (text) => previews.push(text),
+  })
+  const feed = (samples) => { all = concat(all, samples); e.feed(samples) }
+  feed(tone(0.3)); feed(silence(0.3))
+  await tick()
+  assert.deepEqual(previews, ['early text'])
+  assert.equal(await e.take(), 'early text')
+})
+
+test('an invalidated or already-taken snapshot is never previewed', async () => {
+  const previews = []
+  let all = new Float32Array(0)
+  const e = new EarlyTranscriber({
+    rate: SR,
+    stt: async () => 'stale',
+    getAudio: () => all,
+    onPreview: (text) => previews.push(text),
+  })
+  const feed = (samples) => { all = concat(all, samples); e.feed(samples) }
+  feed(tone(0.3)); feed(silence(0.3)); feed(tone(0.2))
+  await tick()
+  assert.deepEqual(previews, [])
+  feed(silence(0.3))
+  const got = await e.take()
+  assert.equal(got, 'stale')
+  await tick()
+  assert.deepEqual(previews, [], 'take() suppresses the duplicate preview')
 })

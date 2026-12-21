@@ -21,6 +21,15 @@ test('transcript(空文本) → null', () => {
   assert.equal(eventToState('transcript', { text: '' }), null)
 })
 
+test('preview → listening 带暂定文本，不进入 thinking', () => {
+  const s = decorate(eventToState('preview', { text: '帮我清理' }))
+  assert.equal(s.state, 'listening')
+  assert.equal(s.text, '帮我清理')
+  assert.match(s.hint, /Release to send/)
+  assert.equal(s.motion, 'Idle')
+  assert.equal(eventToState('preview', { text: '' }), null)
+})
+
 test('reply ok → start(Nod+surprised)；fail → Shake+angry', () => {
   assert.equal(decorate(eventToState('reply-ok', { reply: '好' })).motion, 'Nod')
   const f = decorate(eventToState('fail', { text: ' boom' }))
