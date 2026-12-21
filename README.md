@@ -28,7 +28,7 @@
 1. 安装插件：
 
    ```sh
-   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.0.4/dsh-nico-1.0.4.tgz
+   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.0.5/dsh-nico-1.0.5.tgz
    # 或直接从源码安装
    dsh plugin --profile desktop add git+https://github.com/KevinZhangNothing/dsh-nico.git
    ```
