@@ -27,3 +27,19 @@ test('a local selection decodes in memory and keeps the local engine', async () 
   assert.equal(out.model, 'sensevoice-small-int8')
   assert.equal(typeof out.text, 'string')
 })
+
+test('NICO_STT_LANGUAGE is forwarded to cloud transcription', async () => {
+  const previous = process.env.NICO_STT_LANGUAGE
+  process.env.NICO_STT_LANGUAGE = 'en'
+  try {
+    const calls = []
+    const out = await transcribeSamples(tone(0.4), SR, { engine: 'cloud', model: 'fake-asr' }, {
+      transcribeCloudWav: async (wav, model, opts) => { calls.push(opts); return 'hello' },
+    })
+    assert.equal(calls[0].language, 'en')
+    assert.equal(out.text, 'hello')
+  } finally {
+    if (previous === undefined) delete process.env.NICO_STT_LANGUAGE
+    else process.env.NICO_STT_LANGUAGE = previous
+  }
+})
