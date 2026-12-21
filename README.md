@@ -68,7 +68,9 @@
 ### 语音输入
 
 - **本地语音识别**：SenseVoice（ONNX int8，sherpa-onnx），16k mono，完全离线；可选云端 ASR（端点/密钥自动从宿主 DSH 模型配置读取）。送识别前按噪声底自适应裁掉首尾静音（能量门控）：误触按键不触发识别与会话，尾静音不再诱发 SenseVoice 幻觉字符。
-- **提前转写**：说完停顿 250ms 就先对已录下的音频跑 STT；松键（或免提静音窗）时若此后再没有新话音，直接用这份结果，否则丢弃并整段重转（借鉴 freefall 的 early.py）。仅本地 STT 默认开启；`NICO_EARLY_STT=on|off` 可强制开关（云端 on 可能对一次请求调用两次）。
+- **提前转写**：说完停顿 250ms 就先对已录下的音频跑 STT；松键（或免提静音窗）时若此后再没有新话音，直接用这份结果，否则丢弃并整段重转（借鉴 freefall 的 early.py）。本地与云端 STT 默认开启（云端同一句可能多次请求）；`NICO_EARLY_STT=off` 可关闭。
+- **暂定预览**：按住说话期间，云端 STT 约每 800ms 对当前快照转写一次，气泡在 listening 状态显示暂定文字，不触发语义执行；松手后的最终识别照旧走 early/full 并替换预览。`NICO_PREVIEW_MS=0` 可关闭。
+- **文本清洗与语言提示**：云端/本地结果会丢掉 `[BLANK_AUDIO]`、`(coughing)`、`♪` 这类噪声标注，空结果不进入会话；`NICO_STT_LANGUAGE=zh|en|...` 可给 SenseVoice 和云端 `/audio/transcriptions` 显式传语言提示。
 - **免提模式**：每条回复播完自动重开录音；自适应能量 VAD（噪声底学习 + 稳态噪声逃逸）在说完停顿约 0.5 秒后自动提交，无需按键。按住右 ⌘ 时优先按「按住说话」处理：停顿不结束录音、不自动提交，松开右 ⌘ 后才执行语义。
 - **录音上限提示**：录音达到上限（默认 30s）自动停止并语音/气泡提示「录音时间到」，长句尾部被截断时不再静默丢音。
 - **口语取消**：整句「算了 / 取消 / 不要了」不进入会话，直接轻声应「好的」，不再污染固定会话上下文。
@@ -118,7 +120,8 @@
 ### 语音前端
 
 - **端点判断**：20ms 帧 RMS；噪声底 EMA 只在非语音帧更新，语音阈值 = `max(-45 dBFS, 噪声底 + 12 dB)`；90ms 语音开口，500ms 静音收尾。语音结束后若出现比峰值低 ≥10 dB、且 750ms 内波动 ≤6 dB 的稳态声（风扇/底噪），提前收尾并把噪声底抬到该电平；学到的噪声底跨录音保留。
-- **提前转写**：30ms 窗监听 250ms 停顿；快照后只要再出现超过噪声底的声音，就作废重转；作废任务不阻塞整段转写。
+- **提前转写**：30ms 窗监听 250ms 停顿；快照后只要再出现超过噪声底的声音，就作废重转；作废任务不阻塞整段转写。本地 STT 的有效 early 快照会先发 `preview` 到气泡（`take()` 消费后不再重复预览）；云端预览统一走下一节的 `PreviewTranscriber`。
+- **暂定预览**：云端 STT 用当前录音快照每 800ms 发一次请求（上一请求未回不重入；文本不变不重发；松手/停止即丢弃未回结果）。它只更新气泡的 listening 文本，不写 `lastTranscript`、不触发 `runCommand`；最终仍由 `_onUp()` 的 early/full 结果决定。
 - **裁剪门控**：无 `NICO_VAD_THRESHOLD` 时用同一噪声底自适应阈值；设了则退回固定 RMS 阈值（只影响送识别前的裁剪，不影响免提断句）。
 - **耗时观测**：每轮写一行 `~/.dsh/nico/timing.jsonl`（`up / rec-done / stt-done / dsh-start / dsh-first / dsh-done / tts-start / tts-playing / tts-done` + `ok / viaEarly / earlyStats`）。
 
@@ -166,7 +169,9 @@ GUI「Nico 语音」页操作：检测 / 部署 / 启动 / 停止，进度见 `~
 | `NICO_SPRITE_DIR` | rt/sprite | 鲸鱼娘表情立绘 |
 | `NICO_LIVE2D_SRC` | 插件同级 live2d 仓库 | overlay 部署素材源 |
 | `NICO_VAD_THRESHOLD` | 未设（自适应） | 固定 RMS 阈值（20ms 帧，0..1）。不设 = 噪声底 + 12 dB（绝对下限 -45 dBFS）；设了 = 退回旧的固定阈值（仅影响送识别前的裁剪门控） |
-| `NICO_EARLY_STT` | `auto` | 提前转写：auto 仅本地 STT；on 含云端（可能一次请求调两次）；off 关闭 |
+| `NICO_EARLY_STT` | `auto` | 提前转写：默认开启（本地/云端同句均可多次请求）；off 关闭 |
+| `NICO_PREVIEW_MS` | `800` | 云 STT 暂定预览间隔（毫秒）；0 关闭 |
+| `NICO_STT_LANGUAGE` | 未设（自动） | 显式语言提示（如 `zh`/`en`），传给本地 SenseVoice 与云端 transcription 请求 |
 | `NICO_AUDIO_DEVICE` | 自动 | avfoundation 输入设备，如 `:1`；默认从设备列表优先选内建麦克风，避免虚拟输入占住 `:0` 录到静音 |
 | `NICO_HANDS_FREE` | 关 | `1` 开启免提模式（CLI 守护场景；GUI 走设置开关） |
 | `NICO_TAP_DEBUG` | 关 | `1` 记录热键原始事件 |
@@ -209,7 +214,7 @@ nico setup                    # 抽取 sherpa-onnx 运行时
 ### 测试与验证
 
 ```sh
-node --test        # 133 项：协议/分步进度/媒体/客户端注册/会话轮换/TTS 打断/自适应 VAD/提前转写/耗时/接线冒烟
+node --test        # 141 项：协议/分步进度/媒体/客户端注册/会话轮换/TTS 打断/自适应 VAD/提前转写/耗时/接线冒烟
 ```
 
 overlay 几何、单实例锁、真实按键 hold-to-talk 等宿主行为需人工验证（驱动脚本 `test/post-*.swift`）。

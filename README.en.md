@@ -68,7 +68,9 @@
 ### Voice input
 
 - **Local STT**: SenseVoice (ONNX int8, sherpa-onnx), 16k mono, fully offline; optional cloud ASR (endpoint/key read automatically from the host DSH model config). Before recognition, leading/trailing silence is trimmed with a noise-floor-relative energy gate: an accidental press never reaches STT or the session, and trailing silence no longer makes SenseVoice hallucinate characters.
-- **Early transcription**: 250 ms after you stop speaking, what has been recorded so far is sent to STT; if nothing more is said before release (or the hands-free hangover ends), that result is used, otherwise it is discarded and the whole recording is transcribed again (borrowed from freefall's early.py). On for local STT by default; `NICO_EARLY_STT=on|off` forces it (on may call a cloud STT twice per request).
+- **Early transcription**: 250 ms after you stop speaking, what has been recorded so far is sent to STT; if nothing more is said before release (or the hands-free hangover ends), that result is used, otherwise it is discarded and the whole recording is transcribed again (borrowed from freefall's early.py). On by default for local and cloud STT (cloud may be called several times for one sentence); `NICO_EARLY_STT=off` disables it.
+- **Provisional preview**: while right ⌘ is held, cloud STT re-transcribes the current snapshot about every 800 ms and the bubble shows it in the listening state without starting semantic execution; the final early/full transcript after release replaces it. Set `NICO_PREVIEW_MS=0` to disable.
+- **Transcript cleaning and language hint**: noise annotations such as `[BLANK_AUDIO]`, `(coughing)` and `♪` are dropped and empty results never reach the session; `NICO_STT_LANGUAGE=zh|en|...` passes an explicit language hint to SenseVoice and the cloud `/audio/transcriptions` request.
 - **Hands-free mode**: after each reply the mic reopens automatically; an adaptive energy VAD (learned noise floor + steady-noise escape) submits after about 0.5 s of silence — no key needed. While right ⌘ is held, push-to-talk wins: a pause neither ends the recording nor submits, and semantic execution starts only after the key is released.
 - **Recording cap notice**: at the limit (30 s by default) recording stops and the bubble/voice says "录音时间到", so a truncated long sentence is never dropped silently.
 - **Spoken cancellation**: a whole-utterance "算了 / 取消 / 不要了" never enters the session — she just answers "好的", keeping the fixed context clean.
@@ -118,7 +120,8 @@ Two host modes share one voice loop (`lib/voice.mjs`):
 ### Voice front end
 
 - **Endpointing**: 20 ms frame RMS; the noise floor is an EMA updated on non-speech frames only, and the speech threshold is `max(-45 dBFS, noise floor + 12 dB)`; 90 ms of speech opens the utterance and 500 ms of silence closes it. After speech, a steady sound at least 10 dB below the peak whose level moves no more than 6 dB over 750 ms (a fan, room hum) closes the utterance early and raises the noise floor to that level; the learned floor is carried across recordings.
-- **Early transcription**: 30 ms windows watch for a 250 ms pause; after the snapshot, any sound above the floor discards it and the whole recording is transcribed again; a discarded task never blocks that full transcription.
+- **Early transcription**: 30 ms windows watch for a 250 ms pause; after the snapshot, any sound above the floor discards it and the whole recording is transcribed again; a discarded task never blocks that full transcription. For local STT a valid early snapshot emits `preview` first (no duplicate after `take()`); cloud previews all come from `PreviewTranscriber` below.
+- **Provisional preview**: for cloud STT, the current snapshot is sent every 800 ms (single-flight; unchanged text is not re-emitted; release/stop drops late results). It only updates the bubble's listening text — never `lastTranscript` or `runCommand`; the final transcript still comes from the early/full result in `_onUp()`.
 - **Trim gate**: without `NICO_VAD_THRESHOLD` the same adaptive noise-floor threshold is used; when set, the old fixed RMS threshold returns (it only affects pre-STT trimming, not hands-free endpointing).
 - **Turn timing**: one JSON line per turn in `~/.dsh/nico/timing.jsonl` (`up / rec-done / stt-done / dsh-start / dsh-first / dsh-done / tts-start / tts-playing / tts-done` + `ok / viaEarly / earlyStats`).
 
@@ -166,7 +169,9 @@ Diagnostics: `~/.dsh/nico/cosyvoice/server.log` (per-chunk RTF, warmup, tracebac
 | `NICO_SPRITE_DIR` | rt/sprite | whale-girl sprite sheets |
 | `NICO_LIVE2D_SRC` | sibling live2d repo | overlay asset source |
 | `NICO_VAD_THRESHOLD` | unset (adaptive) | fixed RMS threshold (20 ms frame, 0..1); unset = noise floor + 12 dB (absolute floor -45 dBFS). Only affects the pre-STT trim gate, not hands-free endpointing |
-| `NICO_EARLY_STT` | `auto` | early transcription: auto = local STT only, on = also cloud (may call it twice), off = never |
+| `NICO_EARLY_STT` | `auto` | early transcription: on by default for local and cloud (multiple requests allowed); off disables it |
+| `NICO_PREVIEW_MS` | `800` | cloud STT provisional preview interval in ms; 0 disables it |
+| `NICO_STT_LANGUAGE` | unset (auto) | explicit language hint (for example `zh` / `en`) sent to SenseVoice and the cloud transcription request |
 | `NICO_AUDIO_DEVICE` | automatic | avfoundation input device, e.g. `:1`; by default prefers the built-in microphone so a virtual input cannot take `:0` and record silence |
 | `NICO_HANDS_FREE` | off | `1` turns on hands-free mode (CLI daemon; the GUI uses the settings switch) |
 | `NICO_TAP_DEBUG` | off | `1` logs raw hotkey events |
@@ -209,7 +214,7 @@ nico setup                    # extract the sherpa-onnx runtime
 ### Tests
 
 ```sh
-node --test        # 133 tests: protocol / step progress / media / client registration / session rotation / TTS interrupt / adaptive VAD / early transcription / timing / wiring smoke
+node --test        # 141 tests: protocol / step progress / media / client registration / session rotation / TTS interrupt / adaptive VAD / early transcription / timing / wiring smoke
 ```
 
 Host behaviors (overlay geometry, single-instance lock, real-key hold-to-talk) need manual verification (driver scripts `test/post-*.swift`).
