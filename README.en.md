@@ -69,7 +69,7 @@
 
 - **Local STT**: SenseVoice (ONNX int8, sherpa-onnx), 16k mono, fully offline; optional cloud ASR (endpoint/key read automatically from the host DSH model config). Before recognition, leading/trailing silence is trimmed with a noise-floor-relative energy gate: an accidental press never reaches STT or the session, and trailing silence no longer makes SenseVoice hallucinate characters.
 - **Early transcription**: 250 ms after you stop speaking, what has been recorded so far is sent to STT; if nothing more is said before release (or the hands-free hangover ends), that result is used, otherwise it is discarded and the whole recording is transcribed again (borrowed from freefall's early.py). On for local STT by default; `NICO_EARLY_STT=on|off` forces it (on may call a cloud STT twice per request).
-- **Hands-free mode**: after each reply the mic reopens automatically; an adaptive energy VAD (learned noise floor + steady-noise escape) submits after about 0.5 s of silence — no key needed; holding right ⌘ still submits early at any time.
+- **Hands-free mode**: after each reply the mic reopens automatically; an adaptive energy VAD (learned noise floor + steady-noise escape) submits after about 0.5 s of silence — no key needed. While right ⌘ is held, push-to-talk wins: a pause neither ends the recording nor submits, and semantic execution starts only after the key is released.
 - **Recording cap notice**: at the limit (30 s by default) recording stops and the bubble/voice says "录音时间到", so a truncated long sentence is never dropped silently.
 - **Spoken cancellation**: a whole-utterance "算了 / 取消 / 不要了" never enters the session — she just answers "好的", keeping the fixed context clean.
 
@@ -209,7 +209,7 @@ nico setup                    # extract the sherpa-onnx runtime
 ### Tests
 
 ```sh
-node --test        # 129 tests: protocol / step progress / media / client registration / session rotation / TTS interrupt / adaptive VAD / early transcription / timing / wiring smoke
+node --test        # 133 tests: protocol / step progress / media / client registration / session rotation / TTS interrupt / adaptive VAD / early transcription / timing / wiring smoke
 ```
 
 Host behaviors (overlay geometry, single-instance lock, real-key hold-to-talk) need manual verification (driver scripts `test/post-*.swift`).
