@@ -29,3 +29,21 @@ test('buildPlannerMessages keeps roles and appends the task with frame dimension
   assert.match(last.content, /Task: 打开 Safari/)
   assert.match(last.content, /1440x900/)
 })
+
+test('misheard app names can be resolved against the installed-apps context', () => {
+  const messages = buildPlannerMessages({
+    task: '打开Luck',
+    installedApps: [
+      { name: 'Lark', displayName: 'Lark', aliases: ['Lark', 'LarkSuite'], file: 'LarkSuite.app', bundleId: 'com.larksuite.larkApp' },
+      { name: 'Safari', displayName: 'Safari', aliases: ['Safari'], file: 'Safari.app', bundleId: 'com.apple.Safari' },
+    ],
+  })
+  const last = messages.at(-1).content
+  assert.match(last, /Installed apps \(for resolving misheard app names\): Lark \(LarkSuite, com\.larksuite\.larkApp\)/)
+  assert.match(last, /Safari/)
+  assert.match(messages[0].content, /may mishear a name/)
+  assert.match(messages[0].content, /closest installed app/i)
+  assert.match(messages[0].content, /do not type it into a field/)
+  // absent context: no installed-apps section at all
+  assert.doesNotMatch(buildPlannerMessages({ task: 'x' }).at(-1).content, /Installed apps/)
+})

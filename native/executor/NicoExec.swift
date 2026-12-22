@@ -585,6 +585,39 @@ func findAppURL(_ name: String) -> URL? {
     return nil
 }
 
+// Installed applications for context: the spoken request may mishear an app
+// name, so the planner gets the real names and can pick the closest match.
+var installedAppsCache: [[String: Any]]? = nil
+
+func installedApps() -> [[String: Any]] {
+    if let c = installedAppsCache { return c }
+    var seen = Set<String>()
+    var rows: [[String: Any]] = []
+    let dirs = ["/Applications", "/System/Applications", "/System/Applications/Utilities",
+                (NSHomeDirectory() as NSString).appendingPathComponent("Applications")]
+    for dir in dirs {
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir) else { continue }
+        for entry in entries.sorted() where entry.hasSuffix(".app") {
+            let url = URL(fileURLWithPath: dir).appendingPathComponent(entry)
+            let bundle = Bundle(url: url)
+            let bid = bundle?.bundleIdentifier ?? ""
+            if !bid.isEmpty && seen.contains(bid) { continue }
+            if !bid.isEmpty { seen.insert(bid) }
+            let stem = url.deletingPathExtension().lastPathComponent
+            let bundleName = (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? stem
+            let displayName = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                ?? (bundle?.localizedInfoDictionary?["CFBundleDisplayName"] as? String) ?? bundleName
+            let localized = (bundle?.localizedInfoDictionary?["CFBundleName"] as? String) ?? bundleName
+            var names: [String] = []
+            for n in [bundleName, displayName, localized, stem] where !n.isEmpty && !names.contains(n) { names.append(n) }
+            rows.append(["name": bundleName, "displayName": displayName, "file": entry, "aliases": names,
+                         "bundleId": bid, "path": url.path])
+        }
+    }
+    installedAppsCache = rows
+    return rows
+}
+
 func openTarget(_ text: String) -> String {
     let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if name.isEmpty { return "open: empty target" }
@@ -942,6 +975,8 @@ func dispatch(_ method: String, _ params: [String: Any]) throws -> [String: Any]
         let limit = max(1, min(600, (params["limit"] as? NSNumber)?.intValue ?? 200))
         let rows = collectElements(limit: limit)
         return ["app": appInfo(), "elements": rows]
+    case "listApps":
+        return ["apps": installedApps()]
     case "resolveApp":
         let nm = params["name"] as? String ?? ""
         if let u = findAppURL(nm) {

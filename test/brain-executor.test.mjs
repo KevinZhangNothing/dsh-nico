@@ -334,3 +334,19 @@ test('the real helper resolves Lark / 飞书 to /Applications/LarkSuite.app and 
     assert.equal((await exec.resolveApp('Luck')).found, false)
   } finally { await exec.close() }
 })
+
+test('the real helper lists installed apps with names and bundle ids', { timeout: 20000 }, async (t) => {
+  const real = fileURLToPath(new URL('../native/executor/nico-exec', import.meta.url))
+  if (!existsSync(real)) { t.skip('helper not built'); return }
+  const exec = createNativeExecutor({ helperPath: real, timeoutMs: 30000 })
+  try {
+    const apps = await exec.listApps()
+    assert.ok(apps.length > 0)
+    assert.ok(apps.every((a) => typeof a.name === 'string' && typeof a.path === 'string'))
+    if (existsSync('/Applications/LarkSuite.app')) {
+      const lark = apps.find((a) => a.bundleId === 'com.larksuite.larkApp')
+      assert.ok(lark, 'Lark is listed')
+      assert.equal(lark.name, 'Lark')
+    }
+  } finally { await exec.close() }
+})

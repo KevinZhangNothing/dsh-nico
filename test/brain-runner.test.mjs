@@ -248,3 +248,63 @@ test('English send-type tasks are covered by the local safety floor too', async 
   const r2 = await gate.assess({ verb: 'press', key: 'Return' }, { task: 'please send it' })
   assert.equal(r2.verdict, 'confirm')
 })
+
+test('an instant open of an unknown app name falls through to the planner with the installed-apps list', async () => {
+  const executed = []
+  let seenCtx = null
+  async function* planner(ctx) {
+    seenCtx = ctx
+    if (ctx.turn === 1) yield 'open "Lark"\n'
+    else yield 'done "opened Lark"\n'
+  }
+  const ex = {
+    async status() { return { accessibility: true, screenRecording: true, listenEvents: true, postEvents: true } },
+    async resolveApp(name) { return name === 'Lark' ? { found: true, name: 'Lark', path: '/Applications/LarkSuite.app', bundleId: 'com.larksuite.larkApp' } : { found: false } },
+    async listApps() { return [{ name: 'Lark', displayName: 'Lark', aliases: ['Lark', 'LarkSuite'], file: 'LarkSuite.app', bundleId: 'com.larksuite.larkApp' }] },
+    async capture() { return { width: 1000, height: 800, app: { name: 'Finder', bundleId: 'com.apple.finder' }, path: '/tmp/none.jpg' } },
+    async elements() { return { elements: new Map(), app: { name: 'Finder' } } },
+    async execute(cmd) { executed.push(cmd.verb + ':' + (cmd.text ?? '')); return { ok: true, summary: 'did ' + cmd.verb } },
+    async watch() { return { watching: true } }, async unwatch() { return { watching: false } },
+    async close() {},
+  }
+  const runner = createBrainRunner({ planner, executorInstance: ex, logPath: null })
+  const r = await runner.run('打开Luck')
+  assert.equal(r.handled, true)
+  assert.equal(r.via, 'planner')
+  assert.deepEqual(executed, ['open:Lark'], 'planner opens the resolved installed app, not the misheard name')
+  assert.ok(seenCtx.installedApps && seenCtx.installedApps[0].name === 'Lark')
+})
+
+test('an unknown app with no planner gets a clarifying reply and executes nothing', async () => {
+  const executed = []
+  const ex = {
+    async status() { return { accessibility: true, screenRecording: true, listenEvents: true, postEvents: true } },
+    async resolveApp() { return { found: false } },
+    async listApps() { return [] },
+    async execute(cmd) { executed.push(cmd.verb); return { ok: true } },
+    async close() {},
+  }
+  const runner = createBrainRunner({ planner: null, executorInstance: ex, logPath: null })
+  const r = await runner.run('打开Luck')
+  assert.equal(r.handled, true)
+  assert.equal(r.ok, false)
+  assert.equal(r.reason, 'app-not-found')
+  assert.match(r.reply, /没有找到叫“Luck”的应用/)
+  assert.equal(executed.length, 0)
+})
+
+test('a real installed app still takes the zero-model instant path with its canonical name', async () => {
+  const executed = []
+  const ex = {
+    async status() { return { accessibility: true, screenRecording: true, listenEvents: true, postEvents: true } },
+    async resolveApp(name) { return { found: true, name: 'Safari', original: name } },
+    async execute(cmd) { executed.push(cmd.text); return { ok: true } },
+    async close() {},
+  }
+  let plannerCalls = 0
+  const runner = createBrainRunner({ planner: async function* () { plannerCalls++ }, executorInstance: ex, logPath: null })
+  const r = await runner.run('打开Safari')
+  assert.equal(r.via, 'instant')
+  assert.equal(plannerCalls, 0)
+  assert.deepEqual(executed, ['Safari'])
+})
