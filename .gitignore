@@ -4,6 +4,8 @@ vendor/
 *.log
 .DS_Store
 native/bubble
+native/executor/nico-exec
+native/executor/nico-exec.dSYM
 
 # Python / runtime artifacts
 __pycache__/

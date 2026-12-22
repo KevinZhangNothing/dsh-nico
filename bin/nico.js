@@ -48,9 +48,27 @@ function doRecord(out, max) {
 
 function doDaemon() {
   // Reuse the SAME hold-to-talk loop the cordis parasite uses (lib/voice.mjs).
-  return import('../lib/voice.mjs').then(({ NicoVoice }) => {
+  return import('../lib/voice.mjs').then(async ({ NicoVoice }) => {
     // Attach handlers before .start(): start() emits 'ready' synchronously.
-    const voice = new NicoVoice({ maxSec: 30, say })
+    let brainRun = null
+    try {
+      const { createPlannerForRoute } = await import('../lib/brain/model.mjs')
+      const { createBrainRunner } = await import('../lib/brain/runner.mjs')
+      const plannerFn = createPlannerForRoute({})
+      if (plannerFn) {
+        let riskModel = null
+        try {
+          const { createCompleterForRoute } = await import('../lib/brain/model.mjs')
+          const { createRiskDeciderModel } = await import('../lib/brain/decider-model.mjs')
+          const completeModel = createCompleterForRoute({})
+          if (completeModel) riskModel = createRiskDeciderModel({ complete: completeModel })
+        } catch {}
+        const runner = createBrainRunner({ planner: plannerFn, riskModel })
+        brainRun = (text, opts) => runner.run(text, opts)
+        console.error('nico: brain 已启用（流式规划 + 即时命令）')
+      }
+    } catch (e) { console.error('nico: brain 未启用（' + (e?.message || e) + '），使用 DSH 会话') }
+    const voice = new NicoVoice({ maxSec: 30, say, brainRun })
     voice.on('ready', () => console.error('nico: 热键就绪，按住右⌘说话'))
     voice.on('rec-start', () => console.error('nico: 录音…'))
     voice.on('rec-capped', () => { console.error('nico: 录音达上限，已自动停止'); say('录音时间到') })
@@ -101,8 +119,39 @@ switch (cmd) {
     break
   }
   case 'daemon': doDaemon(); break
+  case 'permissions': {
+    const { createNativeExecutor } = await import('../lib/brain/executor.mjs')
+    const { missingPermissions, permissionMessage } = await import('../lib/brain/permission.mjs')
+    const ex = createNativeExecutor()
+    try {
+      const st = await ex.status()
+      console.log('accessibility=' + st.accessibility + ' screenRecording=' + st.screenRecording + ' listenEvents=' + st.listenEvents + ' postEvents=' + st.postEvents)
+      const missing = missingPermissions(st)
+      console.log(missing.length ? permissionMessage(missing) : '权限齐全。')
+      if (missing.length) process.exitCode = 1
+    } finally { await ex.close() }
+    break
+  }
+  case 'replay': {
+    const { readLogs, replayEntries, formatReplay } = await import('../lib/brain/replay.mjs')
+    const { join: j } = await import('node:path')
+    const { homedir } = await import('node:os')
+    const file = process.env.NICO_TASKS_LOG || j(homedir(), '.dsh', 'nico', 'tasks.jsonl')
+    const entries = replayEntries(readLogs(file), rest.join(' ') || undefined)
+    if (!entries.length) { console.error('nico: 没有匹配的任务记录（' + file + '）'); process.exitCode = 1; break }
+    for (const e of entries) console.log(formatReplay(e) + '\n')
+    break
+  }
+  case 'bench': {
+    const { readLogs, benchReport } = await import('../lib/brain/replay.mjs')
+    const { join: j } = await import('node:path')
+    const { homedir } = await import('node:os')
+    const file = process.env.NICO_TASKS_LOG || j(homedir(), '.dsh', 'nico', 'tasks.jsonl')
+    console.log(benchReport(readLogs(file)))
+    break
+  }
   case 'setup': doSetup(); break
   default:
-    console.error('usage: nico record|say|chat|daemon|sid|setup [args]')
+    console.error('usage: nico record|say|chat|daemon|sid|words|permissions|replay|bench|setup [args]')
     process.exit(2)
 }

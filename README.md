@@ -28,7 +28,7 @@
 1. 安装插件：
 
    ```sh
-   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.0.6/dsh-nico-1.0.6.tgz
+   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.0/dsh-nico-1.1.0.tgz
    # 或直接从源码安装
    dsh plugin --profile desktop add git+https://github.com/KevinZhangNothing/dsh-nico.git
    ```
@@ -152,6 +152,22 @@ GUI「Nico 语音」页操作：检测 / 部署 / 启动 / 停止，进度见 `~
 - `POST /v1/audio/speech` — OpenAI 兼容整段合成（wav / pcm 流），供回退与调试。
 
 诊断落盘：`~/.dsh/nico/cosyvoice/server.log`（合成 rtf、traceback）。
+
+## 流式电脑操作 brain（Freefall 风格，右⌘ 触发）
+
+按住右⌘ 说话、松开提交的触发方式不变；松键后的执行流程有两条路：
+
+- **本地即时命令**：上/下滚、滚到顶底、再滚一点、回车/esc/组合键、打开 App、简单输入、再来一次 → 不调用模型，直接走安全门与原生执行层。
+- **流式规划**：其余请求把当前截图（data URL 图片）与元素表发给配置的模型，模型按行输出命令（`click X Y` / `press #N` / `type "…"` / `done "…"` 等，见 `lib/brain/prompt.mjs`）。每行到达即过安全门并串行执行，结果与新帧进入下一轮，直到 `done`。模型不可用或属于长尾任务（终端/shell/git/脚本类）时回退到原有 DSH 会话。
+- **开关**：`NICO_BRAIN=0` 关闭新路径；`NICO_BRAIN_MODE=background|drive|dry-run|guide`（默认 `drive`）；`NICO_BRAIN_REASONING` 默认 `none`。宿主配置 `brain.mode` 同义。
+- **原生执行层**：`native/executor/NicoExec.swift`（开发时 `node scripts/build-executor.mjs` 编译到 `native/executor/nico-exec`；从 GitHub / npm 安装时包内只有 Swift 源码，首次使用时自动编译到 `~/.dsh/nico/rt/nico-exec`，需要机器上有 `swiftc`）；首次任务动作时懒启动，`close()` 退出。`drive` 用 CGEvent，`background` 只用 AXPress / 设值 / 聚焦；每次派发前核对前台 App 与取帧时一致，否则拒绝。输入后用 AX 值验证是否真的写入，未写入会回退剪贴板粘贴，仍失败则返回 `ok:false`。
+- **日志与回放**：每个任务在 `~/.dsh/nico/tasks.jsonl` 追加一行，含每条命令的 observed/lineStart/lineDone/gateStart/gateDone/dispatch/settled 时钟。`nico replay [序号|任务文本]` 打印时钟表，`nico bench` 汇总。
+- **安全**：安全门可注入快判定模型（`lib/brain/decider-model.mjs`；规划器路由同一模型，一次短请求约 0.3–0.6s，与规划流并发；失败/超时/乱答一律回落本地启发式）；含密码/验证码/付款类文本、Cmd+Q 等退出快捷键默认需确认（没有确认 UI 时 fail closed）。
+- **中断**：任务运行期间原生 helper 开一个只听不看（listen-only）的事件监听：Esc 两次 → 停止（“已停止。”），其他人工键鼠输入 → 暂停（“检测到你在操作，已暂停。”），随后不自动续跑；任务结束监听即卸载。`cancelTurn()`/`abort` 仍可中止在途任务。
+- **任务期变化帧流**：规划任务进行期间每约 700ms 抓一次帧并按内容哈希门控，只有屏幕真的变了才保留带时间戳的新帧，下一轮规划会用它（`lib/brain/frame-stream.mjs`）；空闲/未松键时不采样。
+- **设置**：设置页「Nico 语音」新增「电脑操作模式」（brain.mode：默认 drive / background / dry-run / guide）与「规划器推理强度」（brain.reasoningEffort，留空默认 none）。
+- **权限**：`nico permissions` 打印 accessibility / screenRecording / listenEvents / postEvents 状态并给出对应系统设置面板指引；任务前 runner 检查权限，缺失时直接中文提示（`lib/brain/permission.mjs`）。
+- **未实现**：Live 全双工、边说边执行（触发期间只转写不动作）；确认 UI（需确认的命令目前 fail closed 并写入结果给规划器）。
 
 ## 配置参考
 

@@ -28,7 +28,7 @@
 1. Install the plugin:
 
    ```sh
-   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.0.6/dsh-nico-1.0.6.tgz
+   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.0/dsh-nico-1.1.0.tgz
    # or from source
    dsh plugin --profile desktop add git+https://github.com/KevinZhangNothing/dsh-nico.git
    ```
