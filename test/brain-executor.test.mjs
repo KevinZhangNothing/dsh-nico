@@ -315,3 +315,22 @@ test('an executor with a missing helper and autoBuild compiles via the injected 
     delete process.env.FAKE_EXEC_LOG
   }
 })
+
+test('the real helper resolves Lark / 飞书 to /Applications/LarkSuite.app and rejects Luck', { timeout: 20000 }, async (t) => {
+  const real = fileURLToPath(new URL('../native/executor/nico-exec', import.meta.url))
+  if (!existsSync(real)) { t.skip('helper not built'); return }
+  if (!existsSync('/Applications/LarkSuite.app')) { t.skip('LarkSuite is not installed on this machine'); return }
+  const exec = createNativeExecutor({ helperPath: real, timeoutMs: 30000 })
+  try {
+    const a = await exec.resolveApp('Lark')
+    assert.equal(a.found, true)
+    assert.match(a.path, /\/Applications\/LarkSuite\.app$/)
+    assert.equal(a.bundleId, 'com.larksuite.larkApp')
+    const b = await exec.resolveApp('飞书')
+    assert.equal(b.found, true)
+    assert.equal(b.path, a.path)
+    const c = await exec.resolveApp('LarkSuite')
+    assert.equal(c.found, true)
+    assert.equal((await exec.resolveApp('Luck')).found, false)
+  } finally { await exec.close() }
+})

@@ -41,3 +41,20 @@ test('multi-step or ambiguous requests fall through to the planner', () => {
     assert.equal(matchInstant(t), null, t)
   }
 })
+
+test('an open followed by a task goes to the planner, not the instant opener', () => {
+  assert.equal(matchInstant('打开Lark给jason发一条消息。'), null)
+  assert.equal(matchInstant('打开Lark 给 Jason 发消息'), null)
+  assert.equal(matchInstant('打开Lark发一条消息'), null)
+})
+
+test('pure open commands still match, including corrected Lark text', async () => {
+  const { applyCorrections } = await import('../lib/hotwords.mjs')
+  assert.deepEqual(matchInstant('打开Lark').action, { verb: 'open', text: 'Lark' })
+  assert.deepEqual(matchInstant('打开 Lark').action, { verb: 'open', text: 'Lark' })
+  assert.deepEqual(matchInstant(applyCorrections('And luck。', {})).action, { verb: 'open', text: 'Lark' })
+  assert.deepEqual(matchInstant(applyCorrections('打开Luck', {})).action, { verb: 'open', text: 'Lark' })
+  const corrected = applyCorrections('打开Luck给jason发一条消息。', {})
+  assert.equal(corrected, '打开Lark给jason发一条消息。')
+  assert.equal(matchInstant(corrected), null, 'the corrected multi-clause phrase goes to the planner')
+})

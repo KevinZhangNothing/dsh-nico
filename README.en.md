@@ -28,7 +28,7 @@
 1. Install the plugin:
 
    ```sh
-   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.1/dsh-nico-1.1.1.tgz
+   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.2/dsh-nico-1.1.2.tgz
    # or from source
    dsh plugin --profile desktop add git+https://github.com/KevinZhangNothing/dsh-nico.git
    ```
@@ -185,7 +185,7 @@ Diagnostics: `~/.dsh/nico/cosyvoice/server.log` (per-chunk RTF, warmup, tracebac
 | `~/.dsh/nico/cosyvoice/server.log` | TTS service: per-chunk RTF, warmup, tracebacks |
 | `~/.dsh/nico/cosyvoice/deploy.log` | deploy orchestration progress |
 | `~/.dsh/nico/tap_events.log` | raw hotkey events (`NICO_TAP_DEBUG=1`, for mapping Bluetooth headset buttons) |
-| `~/.dsh/nico/corrections.json` | hotword corrections (`{"misheard": "correct"}`); edits apply immediately, no restart |
+| `~/.dsh/nico/corrections.json` | hotword corrections (`{"misheard": "correct"}`); edits apply immediately, no restart. Built-in app-launch-only fixes: `打开Luck…`→`打开Lark…`, `And luck。`→`打开Lark` |
 | `~/.dsh/nico/memory.md` | long-term memory (dated one-line records) read first every turn; edit it directly, say "清空记忆" to delete it |
 
 ## CLI

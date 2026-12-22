@@ -20,6 +20,7 @@ rl.on('line', async (line) => {
   if (process.env.FAKE_EXEC_CRASH && method === 'capture') { process.exit(3) }
   if (method === 'watch') { write({ id, ok: true, result: { watching: true } }); if (process.env.FAKE_EXEC_EMIT_EVENT) setTimeout(() => write({ event: process.env.FAKE_EXEC_EMIT_EVENT }), Number(process.env.FAKE_EXEC_EMIT_DELAY_MS || 30)); return }
   if (method === 'unwatch') { write({ id, ok: true, result: { watching: false } }); return }
+  if (method === 'resolveApp') { write({ id, ok: true, result: params.name === 'Missing' ? { found: false } : { found: true, path: '/Applications/Fixture.app', bundleId: 'dev.nico.fixture', name: params.name } }); return }
   if (method === 'status') { write({ id, ok: true, result: { accessibility: true, screenRecording: true, postEvents: true, pid: process.pid } }); return }
   if (method === 'capture') {
     writeFileSync(params.path || '/tmp/fake-frame.jpg', 'JPEG')

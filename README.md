@@ -28,7 +28,7 @@
 1. 安装插件：
 
    ```sh
-   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.1/dsh-nico-1.1.1.tgz
+   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.2/dsh-nico-1.1.2.tgz
    # 或直接从源码安装
    dsh plugin --profile desktop add git+https://github.com/KevinZhangNothing/dsh-nico.git
    ```
@@ -201,7 +201,7 @@ GUI「Nico 语音」页操作：检测 / 部署 / 启动 / 停止，进度见 `~
 | `~/.dsh/nico/cosyvoice/server.log` | TTS 服务：合成 rtf、warmup、traceback |
 | `~/.dsh/nico/cosyvoice/deploy.log` | 部署编排进度 |
 | `~/.dsh/nico/tap_events.log` | 热键原始事件（`NICO_TAP_DEBUG=1` 开启，用于映射蓝牙耳机按键） |
-| `~/.dsh/nico/corrections.json` | 热词修正表（`{"误听词": "正确词"}`），改动即时生效，无需重启 |
+| `~/.dsh/nico/corrections.json` | 热词修正表（`{"误听词": "正确词"}`），改动即时生效，无需重启。内置两条仅在启动 App 语境生效的纠正：`打开Luck…`→`打开Lark…`、`And luck。`→`打开Lark`（云端 ASR 把 Lark 听错时兜底） |
 | `~/.dsh/nico/memory.md` | 长期记忆（带日期的单行记录），会话每轮先读；可直接编辑，说「清空记忆」即删 |
 
 ## CLI

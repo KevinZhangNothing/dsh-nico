@@ -29,3 +29,17 @@ test('loadCorrections tolerates a missing or corrupt file', () => {
   assert.equal(typeof correctionsFile(), 'string')
   assert.ok(correctionsFile().endsWith('corrections.json'))
 })
+
+test('built-in Lark fixes correct the ASR mishearings in app-launch context only', () => {
+  assert.equal(applyCorrections('打开Luck给jason发一条消息。', {}), '打开Lark给jason发一条消息。')
+  assert.equal(applyCorrections('打开Luck', {}), '打开Lark')
+  assert.equal(applyCorrections('打开 luck', {}), '打开Lark')
+  assert.equal(applyCorrections('open Luck', {}), 'open Lark')
+  assert.equal(applyCorrections('And luck。', {}), '打开Lark')
+  assert.equal(applyCorrections('and luck', {}), '打开Lark')
+  // ordinary English dictation untouched; Luck without a launch verb stays Luck
+  assert.equal(applyCorrections('good luck', {}), 'good luck')
+  assert.equal(applyCorrections('I wish you Luck', {}), 'I wish you Luck')
+  // user hotword corrections still win afterwards
+  assert.equal(applyCorrections('打开Luck', { Lark: 'LarkSuite' }), '打开LarkSuite')
+})

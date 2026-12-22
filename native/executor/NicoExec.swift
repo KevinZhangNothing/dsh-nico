@@ -537,6 +537,54 @@ func focusElement(_ el: AXUIElement) -> Bool {
     return err == .success
 }
 
+// App-name lookup that understands what users actually say: "Lark" is the
+// CFBundleName of /Applications/LarkSuite.app (display name LarkSuite), so a
+// plain launchApplication("Lark")/open -a Lark lookup fails. Match bundle ids,
+// running apps and installed .app bundles by file name, CFBundleName,
+// CFBundleDisplayName and localized names.
+func appMatches(_ url: URL, _ needle: String) -> Bool {
+    let n = needle.lowercased()
+    if url.deletingPathExtension().lastPathComponent.lowercased() == n { return true }
+    guard let bundle = Bundle(url: url) else { return false }
+    if let id = bundle.bundleIdentifier, id.lowercased() == n { return true }
+    for key in ["CFBundleName", "CFBundleDisplayName"] {
+        if let v = bundle.object(forInfoDictionaryKey: key) as? String, v.lowercased() == n { return true }
+    }
+    if let loc = bundle.localizedInfoDictionary {
+        for key in ["CFBundleName", "CFBundleDisplayName"] {
+            if let v = loc[key] as? String, v.lowercased() == n { return true }
+        }
+    }
+    return false
+}
+
+func findAppURL(_ name: String) -> URL? {
+    let needle = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    if needle.isEmpty { return nil }
+    let lower = needle.lowercased()
+    if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: needle) { return u }
+    // Product names that differ from the English bundle name.
+    let aliases: [String: String] = [
+        "飞书": "com.larksuite.larkApp", "feishu": "com.larksuite.larkApp",
+        "lark": "com.larksuite.larkApp", "larksuite": "com.larksuite.larkApp",
+    ]
+    if let id = aliases[lower], let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return u }
+    for app in NSWorkspace.shared.runningApplications {
+        if let u = app.bundleURL {
+            if appMatches(u, needle) || (app.localizedName ?? "").lowercased() == lower { return u }
+        }
+    }
+    let dirs = ["/Applications", "/System/Applications", "/System/Applications/Utilities", (NSHomeDirectory() as NSString).appendingPathComponent("Applications")]
+    for dir in dirs {
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir) else { continue }
+        for entry in entries where entry.hasSuffix(".app") {
+            let u = URL(fileURLWithPath: dir).appendingPathComponent(entry)
+            if appMatches(u, needle) { return u }
+        }
+    }
+    return nil
+}
+
 func openTarget(_ text: String) -> String {
     let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if name.isEmpty { return "open: empty target" }
@@ -546,8 +594,11 @@ func openTarget(_ text: String) -> String {
     }
     if name.hasPrefix("/") || name.hasPrefix("~") {
         let p = (name as NSString).expandingTildeInPath
-        NSWorkspace.shared.open(URL(fileURLWithPath: p))
-        return "opened \(p)"
+        if FileManager.default.fileExists(atPath: p) {
+            NSWorkspace.shared.open(URL(fileURLWithPath: p))
+            return "opened \(p)"
+        }
+        return "could not open \(name): path not found"
     }
     if name.contains(".app") {
         let candidates = [name, "/Applications/\(name)", "/System/Applications/\(name)"]
@@ -556,15 +607,7 @@ func openTarget(_ text: String) -> String {
             return "opened \(name)"
         }
     }
-    if name.contains(".") && !name.contains(" ") {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: name) {
-            NSWorkspace.shared.open(url)
-            return "opened \(name)"
-        }
-    }
-    if NSWorkspace.shared.launchApplication(name) { return "opened \(name)" }
-    // Fall back to Spotlight-like opening via open(1)-equivalent: ask LaunchServices by name.
-    if let url = NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: "/Applications/\(name).app")) {
+    if let url = findAppURL(name) {
         NSWorkspace.shared.open(url)
         return "opened \(name)"
     }
@@ -899,6 +942,13 @@ func dispatch(_ method: String, _ params: [String: Any]) throws -> [String: Any]
         let limit = max(1, min(600, (params["limit"] as? NSNumber)?.intValue ?? 200))
         let rows = collectElements(limit: limit)
         return ["app": appInfo(), "elements": rows]
+    case "resolveApp":
+        let nm = params["name"] as? String ?? ""
+        if let u = findAppURL(nm) {
+            let b = Bundle(url: u)
+            return ["found": true, "path": u.path, "bundleId": b?.bundleIdentifier ?? "", "name": b?.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""]
+        }
+        return ["found": false]
     case "execute":
         let cmd = params["cmd"] as? [String: Any] ?? [:]
         let mode = params["mode"] as? String ?? "background"
