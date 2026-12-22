@@ -119,6 +119,46 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ wv: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
+// <button-layout>
+// 两个按钮的几何：人物窗比预想的窄（约 180pt），不能写死 20pt 间距——那会让
+// 左侧「刷新会话」（74pt 宽）撞到窗口左边界被单独截断，左右不再对称。这里
+// 计算两个按钮内缘到头部中心的**共同间距** gap（取两侧可用空间的较小值，
+// 最小 2pt），所以关于头部中心严格对称且不会越界；窗口窄到连最小间距都放
+// 不下时退回两个窗口角（左刷新、右新会话）。无头部坐标时也钉两个角。
+struct NicoButtonFrames {
+    let newX: CGFloat
+    let refreshX: CGFloat
+    let y: CGFloat
+    let newW: CGFloat
+    let newH: CGFloat
+    let refreshW: CGFloat
+    let refreshH: CGFloat
+}
+
+func nicoButtonLayout(width: CGFloat, height: CGFloat, headX: Double?, headY: Double?) -> NicoButtonFrames {
+    let newW: CGFloat = 62, newH: CGFloat = 24
+    let refreshW: CGFloat = 74, refreshH: CGFloat = 24   //「刷新会话」4 个字
+    let margin: CGFloat = 8
+    let minGap: CGFloat = 0   // 头部贴边时两侧内缘间距可降到 0，但仍保持左右相等
+    var nx = width - margin - newW
+    var rx = margin
+    var ny = height - 30
+    if let hx = headX, let hy = headY, width >= margin * 2 + refreshW + newW + minGap * 2 {
+        // 头部中心夹到「两个按钮都能完整放下」的区间（头部贴边时不越界）。
+        let cx = min(max(CGFloat(hx), margin + refreshW), width - margin - newW)
+        let gap = max(minGap, min(cx - margin - refreshW, (width - margin - newW) - cx))
+        rx = cx - gap - refreshW
+        nx = cx + gap
+        ny = height - CGFloat(hy) - 26
+    }
+    let y = min(max(ny, 4), height - newH - 4)
+    let nx2 = min(max(nx, margin), width - newW - margin)
+    let rx2 = min(max(rx, margin), width - refreshW - margin)
+    return NicoButtonFrames(newX: nx2, refreshX: rx2, y: y, newW: newW, newH: newH,
+                            refreshW: refreshW, refreshH: refreshH)
+}
+// </button-layout>
+
 @MainActor final class Overlay: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     let charPanel: NSPanel
     let bubblePanel: NSPanel
@@ -298,27 +338,9 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
     func layoutButton() {
         let b = charBox.bounds
         modelWeb.frame = charBox.bounds
-        let newW: CGFloat = 62, newH: CGFloat = 24
-        let refreshW: CGFloat = 74, refreshH: CGFloat = 24   //「刷新会话」4 个字
-        // 默认：新会话钉右上角，刷新会话钉左上角（对称）；model.js 回传头顶位置
-        // 后两者贴着头部两侧，关于头部中心左右对称（画布 y 向下，按钮顶边对齐
-        // 头顶 → Swift 系 y 翻转换算；按钮与头部中心各留 20pt 间距）。
-        var nx = b.width - 76
-        var ny = b.height - 30
-        var rx: CGFloat = 8
-        var ry = b.height - 30
-        if let hx = headX, let hy = headY {
-            nx = CGFloat(hx) + 20
-            ny = b.height - CGFloat(hy) - 26
-            rx = CGFloat(hx) - 20 - refreshW
-            ry = ny
-        }
-        nx = min(max(nx, 8), b.width - newW - 8)
-        ny = min(max(ny, 4), b.height - newH - 4)
-        rx = min(max(rx, 8), b.width - refreshW - 8)
-        ry = min(max(ry, 4), b.height - refreshH - 4)
-        newSessionButton.frame = NSRect(x: nx, y: ny, width: newW, height: newH)
-        refreshSessionsButton.frame = NSRect(x: rx, y: ry, width: refreshW, height: refreshH)
+        let f = nicoButtonLayout(width: b.width, height: b.height, headX: headX, headY: headY)
+        newSessionButton.frame = NSRect(x: f.newX, y: f.y, width: f.newW, height: f.newH)
+        refreshSessionsButton.frame = NSRect(x: f.refreshX, y: f.y, width: f.refreshW, height: f.refreshH)
     }
 
     @objc func newSessionClicked() {

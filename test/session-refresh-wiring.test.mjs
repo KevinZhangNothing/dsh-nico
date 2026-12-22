@@ -13,9 +13,11 @@ test('bubble.swift has a left-hand refresh button symmetric with the new-session
   assert.match(s, /charBox\.addSubview\(refreshSessionsButton\)/)
   assert.match(s, /@objc func refreshSessionsClicked\(\)\s*\{[\s\S]{0,400}refresh-sessions/)
   assert.match(s, /Data\("\{\\"event\\":\\"refresh-sessions\\"\}\S*"/)
-  // symmetric around the reported head centre: new = cx + 20, refresh = cx - 20 - width
-  assert.match(s, /nx = CGFloat\(hx\) \+ 20/)
-  assert.match(s, /rx = CGFloat\(hx\) - 20 - refreshW/)
+  // symmetric around the reported head centre via one shared gap (see nicoButtonLayout)
+  assert.match(s, /let gap = max\(minGap, min\(cx - margin - refreshW, \(width - margin - newW\) - cx\)\)/)
+  assert.match(s, /let minGap: CGFloat = 0/)
+  assert.match(s, /rx = cx - gap - refreshW/)
+  assert.match(s, /nx = cx \+ gap/)
   // the existing new-session behaviour and button stay intact
   assert.match(s, /newSessionButton\.action = #selector\(newSessionClicked\)/)
   assert.match(s, /\{"event":"new-session"\}/)
