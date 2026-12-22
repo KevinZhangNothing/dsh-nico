@@ -25,5 +25,5 @@
 ## 验收记录
 
 - 第一轮：全新无上下文 subagent `refresh-accept` 判 FAIL：`layoutButton()` 两个按钮各自限位，真实人物窗约 180pt 宽时左侧间距 8pt、右侧 20pt，设计声称的对称不成立。已把布局改成共享 gap 的纯函数 `nicoButtonLayout`，新增 `test/session-refresh-layout.test.mjs`（提取该 Swift 函数真实编译运行，对 180/179.55/176/204/1000/300（含头部贴边）/120 无头部/高度贴边 等 10 组输入验证：按钮越界 false、左右内缘等于头部中心且相等、角落兜底正确）。全量 `node --test` 283 项通过。
-- 第二轮：全新无上下文 subagent 复验。
+- 第二轮：全新无上下文 subagent `refresh-reaccept` 判 **PASS WITH ISSUES（无阻断项）**：独立抽取 Swift 布局函数真实编译并扫掠 108,947 组窗口宽/头部位置，BAD 0（180pt 宽下 rx=8、nx=98，内缘距头各 8pt）；全量 283/283 通过；swiftc 编译 bubble.swift 通过；刷新事件、exact 路由、client 轮询与 refresh() 均未回退。报告见 `docs/plans/2026-12-22-nico-session-refresh-button-acceptance-round2.md`。非阻断：一处 Swift 注释仍写「最小 2pt」（实现 minGap=0）；布局测试阈值多写 2pt，独立扫掠已证明实现正确；宽度<152pt 时角落兜底两按钮会重叠（接受的设计退化）；轮询无超时、refresh 失败不重试。
 - 已知限制：安装并重载/重启 DSH 宿主后才能在运行中的桌面应用里点按验证；未由本轮重启宿主。
