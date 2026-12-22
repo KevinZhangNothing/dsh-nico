@@ -101,3 +101,36 @@ test('createPlannerForRoute returns null without a model and never throws', () =
   const planner = createPlannerForRoute({ route: { provider: 'no-such-provider-xyz', model: 'm' }, llm: { stream() {} } })
   assert.equal(typeof planner, 'function')
 })
+
+test('explicit live route wins over a stale ~/.dsh/nico/settings.json (host-selected model is used)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nico-model-route-'))
+  const staleHome = join(dir, 'stale-home')
+  mkdirSync(join(staleHome, '.dsh', 'nico'), { recursive: true })
+  writeFileSync(join(staleHome, '.dsh', 'nico', 'settings.json'), JSON.stringify({ reasoning: { provider: 'nothing-llm', model: 'qwen3.8-27b' } }))
+  mkdirSync(join(staleHome, '.dsh', 'profiles', 'desktop'), { recursive: true })
+  writeFileSync(join(staleHome, '.dsh', 'profiles', 'desktop', 'cordis.patch.yml'), ['- id: llm-pi-ai', '  config:', '    providers:', '      nothing-llm:', '        baseURL: http://127.0.0.1:9/v1', '        apiKeyEnv: NICO_TEST_NO_SUCH_KEY'].join('\n'))
+  const oldHome = process.env.HOME
+  const oldNico = process.env.NICO_HOME
+  process.env.HOME = staleHome
+  process.env.NICO_HOME = staleHome
+  try {
+    let seenModel = null
+    const fakeFetch = async (url, init) => {
+      seenModel = JSON.parse(init.body).model
+      return { ok: true, status: 200, body: { getReader: () => ({ read: async () => ({ done: true }), releaseLock() {} }) } }
+    }
+    const plan = createPlannerForRoute({
+      route: { provider: 'nothing-llm', model: 'deepseek-v4.1-flash-fireworks' },
+      useImages: false, fetchImpl: fakeFetch,
+    })
+    for await (const _ of plan({ task: 't', frame: { width: 10, height: 10 }, history: [] })) {}
+    assert.equal(seenModel, 'deepseek-v4.1-flash-fireworks', 'the explicitly passed live route is used')
+    let defaultSeen = null
+    const planDefault = createPlannerForRoute({ useImages: false, fetchImpl: async (url, init) => { defaultSeen = JSON.parse(init.body).model; return { ok: true, status: 200, body: { getReader: () => ({ read: async () => ({ done: true }), releaseLock() {} }) } } } })
+    for await (const _ of planDefault({ task: 't', history: [] })) {}
+    assert.equal(defaultSeen, 'qwen3.8-27b', 'without a live route the legacy file is the fallback (daemon)')
+  } finally {
+    if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome
+    if (oldNico === undefined) delete process.env.NICO_HOME; else process.env.NICO_HOME = oldNico
+  }
+})

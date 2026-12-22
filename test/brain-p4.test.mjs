@@ -88,3 +88,10 @@ test('index.js declares brainRunner in the apply scope and closes it in the retu
   const brainStart = src.indexOf('const brainMode = String(unwrap(config?.brain?.mode)')
   assert.ok(brainStart > 0, 'brain mode is unwrapped from a volatile config leaf')
 })
+
+test('index.js wires the live selected reasoning route into planner and risk-model completer, not settings.json', () => {
+  const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
+  assert.match(src, /settings\?\.reasoningRoute\?\.\(\)/)
+  assert.match(src, /createPlannerForRoute\(\{ llm: ctx\.get\?\.\('llm'\) \|\| null, reasoningEffort: brainEffort, \.\.\.routeOption \}\)/)
+  assert.match(src, /createCompleterForRoute\(\{ llm: ctx\.get\?\.\('llm'\) \|\| null, \.\.\.routeOption \}\)/)
+})

@@ -211,15 +211,17 @@ test('real helper enforces expectedApp from params (not from cmd)', { timeout: 3
 
 test('a request with no reply rejects after timeoutMs and the bridge keeps working', { timeout: 5000 }, async () => {
   process.env.FAKE_EXEC_HANG = 'click'
-  const { exec } = make({ timeoutMs: 120, mode: 'drive' })
+  // 400ms (not 120ms): under a loaded full-suite run the fake helper's initial
+  // status round-trip can exceed 120ms before the hanging request is even sent.
+  const { exec } = make({ timeoutMs: 400, mode: 'drive' })
   try {
     await exec.status()
     const t0 = Date.now()
     await assert.rejects(
       exec.execute({ verb: 'click', x: 1, y: 1 }, { frame: { width: 1000, height: 800 } }),
-      (e) => e.code === 'EXECUTOR_TIMEOUT' && /timed out after 120ms/.test(e.message),
+      (e) => e.code === 'EXECUTOR_TIMEOUT' && /timed out after 400ms/.test(e.message),
     )
-    assert.ok(Date.now() - t0 < 1000, 'timed out promptly')
+    assert.ok(Date.now() - t0 < 1800, 'timed out promptly')
     delete process.env.FAKE_EXEC_HANG
     const ok = await exec.execute({ verb: 'move', x: 2, y: 2 }, { frame: { width: 1000, height: 800 } })
     assert.equal(ok.ok, true)
