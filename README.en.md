@@ -28,7 +28,7 @@
 1. Install the plugin:
 
    ```sh
-   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.3/dsh-nico-1.1.3.tgz
+   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.4/dsh-nico-1.1.4.tgz
    # or from source
    dsh plugin --profile desktop add git+https://github.com/KevinZhangNothing/dsh-nico.git
    ```
@@ -77,7 +77,7 @@
 
 ### Sessions and memory
 
-- **Fixed session + active rotation**: voice commands land in a fixed headless session (multi-turn, `--approval-policy never`). Say "新会话 / new session / clear session" to rotate; the **New Session button** next to the character's head is equivalent (reliable when STT mishears homophones). Old sessions stay in the DSH session list.
+- **Fixed session + active rotation**: voice commands land in a fixed headless session (multi-turn, `--approval-policy never`). Say "新会话 / new session / clear session" to rotate; the **New Session button** next to the character's head is equivalent (reliable when STT mishears homophones). Old sessions stay in the DSH session list. A symmetric **Refresh Sessions button** on the left of the character's head asks the current DSH App workspace sidebar to re-pull the session list from the host (`ctx.sessions.refresh()` → `session.list`); it does not switch or create a session and sends no message.
 - **Session greeting**: the voice-output contract sent when the session is first created (≤2 spoken sentences, never read back task output), extensible from the GUI "Nico 语音" page; changes rebuild the session automatically.
 - **Long-term memory**: the session contract requires reading `~/.dsh/nico/memory.md` before answering; say "记住…" (remember...) or mention plans, deadlines, preferences, or what to call you, and the session appends a dated one-line record. Expired memories get pruned. It is a plain local file — open it, change it, delete it.
 - **Screen awareness ("say this")**: when a command refers to what is on screen ("what is this error", "look at my screen", "close this window for me"), releasing the key captures one screenshot; the session reads it with `read_image` before answering — no describing which window you are in. The capture goes to a per-use temp dir and is deleted when the turn ends; it is never kept or uploaded. Without the host's Screen Recording permission it degrades to a text-only command.
@@ -87,7 +87,7 @@
 
 - **Neural TTS**: resident CosyVoice2-0.5B service (model loaded once), **server-side streaming playback** — sentence-buffered synthesis, chunks pushed straight into a persistent `sounddevice.OutputStream` (CoreAudio); first audio in ~3-5s; graceful fallback chain (whole-wav + afplay → macOS `say`). A new task immediately interrupts in-flight playback (generation bump + queue clear = instant silence).
 - **Emotion voices**: AISHELL-3 reference voices + CosyVoice2 instruct2 emotion directives (e.g. "say it happily"), picked in the GUI.
-- **Live2D overlay**: dual NSPanels (character + frosted bubble) driven through seven states (listening/thinking/working/start/speaking/end/fail); persistent draggable character with position memory; the native New Session button pins next to the head.
+- **Live2D overlay**: dual NSPanels (character + frosted bubble) driven through seven states (listening/thinking/working/start/speaking/end/fail); persistent draggable character with position memory; the native New Session and Refresh Sessions buttons pin on the two sides of the head).
 - **Live action list**: the bubble's working state lists what is actually being done — read voice.mjs, switch to streaming, run tests (✓/●/○) — with a "Doing: …" hint: no ordinals, ratios or progress bar. The list comes from the session's `todo_write`; without one it falls back to the latest tool actions. Events come from the headless `--json` stream; they are never spoken and never interrupt playback, and collapse when the task ends.
 
   <img src="assets/readme/overlay.png" width="240" alt="Real screenshot: the character window stays on the desktop, New Session button above her head">

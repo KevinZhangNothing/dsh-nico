@@ -28,7 +28,7 @@
 1. 安装插件：
 
    ```sh
-   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.3/dsh-nico-1.1.3.tgz
+   dsh plugin --profile desktop add https://github.com/KevinZhangNothing/dsh-nico/releases/download/v1.1.4/dsh-nico-1.1.4.tgz
    # 或直接从源码安装
    dsh plugin --profile desktop add git+https://github.com/KevinZhangNothing/dsh-nico.git
    ```
@@ -77,7 +77,7 @@
 
 ### 会话与记忆
 
-- **固定会话 + 主动轮换**：语音指令落在固定 headless 会话（多轮上下文，`--approval-policy never`）。说「新会话 / 新开一个对话 / 清空会话」即轮换；人物窗右上角**「新会话」按钮**点击等效（语音同音字误听时的可靠入口）。旧会话保留在 DSH 会话列表。
+- **固定会话 + 主动轮换**：语音指令落在固定 headless 会话（多轮上下文，`--approval-policy never`）。说「新会话 / 新开一个对话 / 清空会话」即轮换；人物窗右上角**「新会话」按钮**点击等效（语音同音字误听时的可靠入口）。旧会话保留在 DSH 会话列表。人物头部左侧有对称的**「刷新会话」按钮**：点它只让当前 DSH App 的工作区侧边栏重新从宿主拉取一次会话列表（`ctx.sessions.refresh()` → `session.list`），不切换、不新建、不发送任何消息。
 - **会话引导语**：首次建会话时发送的语音输出契约（回复不超过两句话、禁止复述任务输出等），GUI「Nico 语音」页可自定义追加内容，改后自动重建会话。
 - **长期记忆**：会话契约要求先读 `~/.dsh/nico/memory.md` 再回答；说「记住…」或出现值得记住的信息（计划、截止日期、偏好、称呼），会话自动往该文件追加一行带日期的记录，过期记忆自动清理。纯本地文件：直接打开看、改、删。
 - **屏幕感知（说「这个」）**：指令提到屏幕内容时（「这个报错是什么」「看看我的屏幕」「帮我把这个窗口关了」），松键后自动截一张屏，会话先用 `read_image` 看图再回答——不用描述当前在哪个窗口；截图写临时目录，回合结束即删，不留存、不上传。宿主无「屏幕录制」权限时自动退化为纯文本指令。
@@ -87,7 +87,7 @@
 
 - **神经语音播报**：CosyVoice2-0.5B 常驻服务（模型只加载一次），**服务端流式播放**——按句合成、chunk 直推 `sounddevice.OutputStream`（CoreAudio），首声 ~3-5s；失败逐级回退（整段 wav + afplay → macOS `say`）。新任务进入即打断在途播报（generation 递增 + 清空队列，立即静音）。
 - **情感音色**：AISHELL-3 参考音色 + CosyVoice2 instruct2 情感指令（如「用开心的语气说」），GUI 下拉选择。
-- **Live2D 悬浮窗**：双 NSPanel（人物窗 + 毛玻璃气泡窗）驱动七态（listening/thinking/working/start/speaking/end/fail），人物常驻可拖动、位置记忆；「新会话」原生按钮钉在人物头部旁。
+- **Live2D 悬浮窗**：双 NSPanel（人物窗 + 毛玻璃气泡窗）驱动七态（listening/thinking/working/start/speaking/end/fail），人物常驻可拖动、位置记忆；「新会话」与「刷新会话」两个原生按钮分列人物头部两侧（关于头部中心对称）。
 - **任务动作清单**：气泡的 working 态直接列出实际做了什么（读取 voice.mjs、改流式解析、跑测试，✓/●/○），提示行写当前动作「正在做：…」——不显示序号、比例或进度条。清单由会话用 `todo_write` 维护；未用清单时回退为最近几步工具动作。事件来自 headless `--json` 流，不朗读、不打断播报，任务结束随即收起。
 
   <img src="assets/readme/overlay.png" width="240" alt="实机截图：人物窗常驻桌面，头顶是「新会话」按钮">

@@ -125,6 +125,7 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
     // 人物窗容器：modelWeb + 原生「新会话」按钮（WKWebView 的 mouseDown 被拖拽劫持，DOM 按钮收不到点击，按钮必须是原生 NSView）。
     let charBox: NSView
     let newSessionButton: NSButton
+    let refreshSessionsButton: NSButton
     let modelWeb: DragWKWebView
     let bubbleWeb: DragWKWebView
     let frost: NSVisualEffectView
@@ -172,6 +173,7 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
         bubbleWeb = Self.makeWeb(rt: rtRoot)
         charBox = NSView(frame: .zero)
         newSessionButton = NSButton(frame: .zero)
+        refreshSessionsButton = NSButton(frame: .zero)
         frost = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: BUBBLE_MIN_W, height: BUBBLE_MIN_H))
         bubbleBox = NSView(frame: frost.frame)
         super.init()
@@ -211,8 +213,26 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
         newSessionButton.layer?.cornerRadius = 12
         newSessionButton.layer?.masksToBounds = true
         newSessionButton.autoresizingMask = [.minXMargin, .minYMargin]  // 钉右上角
+        // 头部左侧与「新会话」对称的「刷新会话」按钮：只重新拉取工作区会话列表
+        // （不切换/不新建会话）。点击经 stdout 一行 JSON {"event":"refresh-sessions"}
+        // 回传宿主插件（见 refreshSessionsClicked）。
+        refreshSessionsButton.isBordered = false
+        refreshSessionsButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        refreshSessionsButton.attributedTitle = NSAttributedString(
+            string: "刷新会话",
+            attributes: [.foregroundColor: NSColor.white,
+                         .font: NSFont.systemFont(ofSize: 12, weight: .medium)])
+        refreshSessionsButton.target = self
+        refreshSessionsButton.action = #selector(refreshSessionsClicked)
+        refreshSessionsButton.toolTip = "刷新工作区会话列表"
+        refreshSessionsButton.wantsLayer = true
+        refreshSessionsButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        refreshSessionsButton.layer?.cornerRadius = 12
+        refreshSessionsButton.layer?.masksToBounds = true
+        refreshSessionsButton.autoresizingMask = [.maxXMargin, .minYMargin]  // 钉左上角
         modelWeb.autoresizingMask = [.width, .height]
         charBox.addSubview(newSessionButton)
+        charBox.addSubview(refreshSessionsButton)
         modelWeb.load(URL(string: "nico:///overlay/model.html")!)
 
         // 气泡窗：容器 = 毛玻璃（受 mask 裁剪）+ 其上透明文字 webview。
@@ -278,22 +298,37 @@ final class RtSchemeHandler: NSObject, WKURLSchemeHandler {
     func layoutButton() {
         let b = charBox.bounds
         modelWeb.frame = charBox.bounds
-        // 默认钉右上角；model.js 回传头顶位置后改钉头的右侧（画布 y 向下，
-        // 按钮顶边对齐头顶 → Swift 系 y 翻转换算）。人物窄时按钮贴着头。
-        var x = b.width - 76
-        var y = b.height - 30
+        let newW: CGFloat = 62, newH: CGFloat = 24
+        let refreshW: CGFloat = 74, refreshH: CGFloat = 24   //「刷新会话」4 个字
+        // 默认：新会话钉右上角，刷新会话钉左上角（对称）；model.js 回传头顶位置
+        // 后两者贴着头部两侧，关于头部中心左右对称（画布 y 向下，按钮顶边对齐
+        // 头顶 → Swift 系 y 翻转换算；按钮与头部中心各留 20pt 间距）。
+        var nx = b.width - 76
+        var ny = b.height - 30
+        var rx: CGFloat = 8
+        var ry = b.height - 30
         if let hx = headX, let hy = headY {
-            x = CGFloat(hx) + 20
-            y = b.height - CGFloat(hy) - 26
+            nx = CGFloat(hx) + 20
+            ny = b.height - CGFloat(hy) - 26
+            rx = CGFloat(hx) - 20 - refreshW
+            ry = ny
         }
-        x = min(max(x, 8), b.width - 70)
-        y = min(max(y, 4), b.height - 28)
-        newSessionButton.frame = NSRect(x: x, y: y, width: 62, height: 24)
+        nx = min(max(nx, 8), b.width - newW - 8)
+        ny = min(max(ny, 4), b.height - newH - 4)
+        rx = min(max(rx, 8), b.width - refreshW - 8)
+        ry = min(max(ry, 4), b.height - refreshH - 4)
+        newSessionButton.frame = NSRect(x: nx, y: ny, width: newW, height: newH)
+        refreshSessionsButton.frame = NSRect(x: rx, y: ry, width: refreshW, height: refreshH)
     }
 
     @objc func newSessionClicked() {
         // stdout 是宿主回传事件的唯一通道（stdio 'pipe'），一行一个 JSON。
         FileHandle.standardOutput.write(Data("{\"event\":\"new-session\"}\n".utf8))
+    }
+
+    @objc func refreshSessionsClicked() {
+        // 不切会话、不改会话：宿主收到后通知 DSH web 客户端重新拉取会话列表。
+        FileHandle.standardOutput.write(Data("{\"event\":\"refresh-sessions\"}\n".utf8))
     }
 
     // MARK: 几何
